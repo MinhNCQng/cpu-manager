@@ -50,4 +50,36 @@ class ValidateProfileUseCaseTest {
         assertFalse(clean.coreOnlineStates.containsKey(0))
         assertEquals(true, clean.coreOnlineStates[1])
     }
+
+    @Test
+    fun `snaps frequencies to nearest OPP and protects cluster leader cores from offline`() {
+        val cluster4 = sampleCluster.copy(
+            policyId = 4,
+            name = "Prime",
+            cpuIds = listOf(4, 5, 6),
+        )
+        val profile = CpuProfile(
+            id = "snap",
+            name = "Snap Test",
+            clusters = listOf(
+                ClusterSetting(
+                    policyId = 0,
+                    governor = "uag",
+                    minFreqKHz = 500_000L,    // closest OPP is 364_800L
+                    maxFreqKHz = 1_500_000L,  // closest OPP is 1_248_000L
+                ),
+            ),
+            coreOnlineStates = mapOf(
+                4 to false, // leader of policy4 -> must be stripped
+                5 to false, // non-leader -> allowed
+            ),
+        )
+
+        val clean = validator.sanitize(profile, listOf(sampleCluster, cluster4))
+
+        assertEquals(364_800L, clean.clusters[0].minFreqKHz)
+        assertEquals(1_248_000L, clean.clusters[0].maxFreqKHz)
+        assertFalse(clean.coreOnlineStates.containsKey(4))
+        assertEquals(false, clean.coreOnlineStates[5])
+    }
 }

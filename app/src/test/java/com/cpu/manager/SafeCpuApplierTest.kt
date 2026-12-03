@@ -152,4 +152,20 @@ class SafeCpuApplierTest {
         assertEquals(0, report.overriddenCount)
         assertEquals(0, report.failedCount)
     }
+
+    @Test
+    fun `emits scaling_setspeed when userspace governor is selected`() {
+        val applier = SafeCpuApplier(FakeShell())
+        val profile = CpuProfile(
+            id = "user",
+            name = "Userspace",
+            clusters = listOf(ClusterSetting(0, "userspace", 364_800L, 1_248_000L)),
+        )
+
+        val ops = applier.buildOperations(profile, listOf(cluster0))
+        val setspeed = ops.firstOrNull { it.id == "p0_setspeed" }
+
+        assertEquals("/sys/devices/system/cpu/cpufreq/policy0/scaling_setspeed", setspeed?.path)
+        assertEquals("1248000", setspeed?.value)
+    }
 }

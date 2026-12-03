@@ -9,6 +9,7 @@ import com.cpu.manager.domain.model.ApplyReport
 import com.cpu.manager.domain.model.ClusterSetting
 import com.cpu.manager.domain.model.CpuProfile
 import com.cpu.manager.domain.model.SystemCpuState
+import com.cpu.manager.domain.usecase.DetectProfileDriftUseCase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,6 +29,7 @@ data class CpuUiState(
     val profiles: List<CpuProfile> = emptyList(),
     val editingProfile: CpuProfile? = null,
     val lastApplyReport: ApplyReport? = null,
+    val driftedFields: List<String> = emptyList(),
     val isApplying: Boolean = false,
     val isLoadingInitial: Boolean = true,
     val snackbarMessage: String? = null,
@@ -40,6 +42,7 @@ class CpuViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsRepository = container.settingsRepository
     private val applyProfileUseCase = container.applyProfileUseCase
     private val validateProfileUseCase = container.validateProfileUseCase
+    private val driftDetector = DetectProfileDriftUseCase()
 
     private val _uiState = MutableStateFlow(CpuUiState())
     val uiState: StateFlow<CpuUiState> = _uiState.asStateFlow()
@@ -52,11 +55,17 @@ class CpuViewModel(application: Application) : AndroidViewModel(application) {
 
     private var monitorJob: Job? = null
     private var profilesInitialized = false
+    private var hasBackgroundedOnce = false
+    private var consecutiveDriftTicks = 0
 
     fun setMonitoringActive(active: Boolean) {
         if (active) {
             if (monitorJob?.isActive == true) return
+            val shouldRecheckRoot = hasBackgroundedOnce && !_uiState.value.systemState.isRootGranted
             monitorJob = viewModelScope.launch(Dispatchers.IO) {
+                if (shouldRecheckRoot) {
+                    runCatching { hardwareRepository.refreshRootStatus() }
+                }
                 while (isActive) {
                     try {
                         refreshOnce()
@@ -69,6 +78,7 @@ class CpuViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         } else {
+            hasBackgroundedOnce = true
             monitorJob?.cancel()
             monitorJob = null
         }
@@ -85,10 +95,25 @@ class CpuViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.value.profiles.ifEmpty { profileRepository.getProfiles() }
         }
 
+        val activeProfile = profiles.firstOrNull { it.id == activeId }
+        val rawDrifts = if (!state.isFallbackData && state.isRootGranted && activeProfile != null) {
+            driftDetector.detectDrifts(activeProfile, state.clusters)
+        } else {
+            emptyList()
+        }
+        // Require 2 consecutive ticks of drift to ignore transient Touch Boost spikes
+        if (rawDrifts.isNotEmpty()) {
+            consecutiveDriftTicks++
+        } else {
+            consecutiveDriftTicks = 0
+        }
+        val confirmedDrifts = if (consecutiveDriftTicks >= 2) rawDrifts else emptyList()
+
         _uiState.update {
             it.copy(
                 systemState = state,
                 profiles = profiles,
+                driftedFields = confirmedDrifts,
                 isLoadingInitial = false,
             )
         }

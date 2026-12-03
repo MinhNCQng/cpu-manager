@@ -34,7 +34,7 @@ class DataStoreSettingsRepository(
         AppSettings(
             pollingIntervalMs = (prefs[Keys.POLLING_INTERVAL_MS] ?: 1500L).coerceIn(500L, 10_000L),
             applyOnBoot = prefs[Keys.APPLY_ON_BOOT] ?: false,
-            bootDelaySeconds = (prefs[Keys.BOOT_DELAY_SECONDS] ?: 20).coerceIn(5, 120),
+            bootDelaySeconds = (prefs[Keys.BOOT_DELAY_SECONDS] ?: 30).coerceIn(5, 120),
             bootCrashDetected = prefs[Keys.BOOT_CRASH_DETECTED] ?: false,
         )
     }

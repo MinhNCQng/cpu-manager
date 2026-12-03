@@ -143,6 +143,14 @@ fun EditProfileDialog(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                    val hwMax = hw?.hardwareMaxFreqKHz ?: setting.maxFreqKHz
+                    if (hwMax > 0L && (setting.minFreqKHz >= setting.maxFreqKHz || setting.minFreqKHz >= (hwMax * 80L) / 100L)) {
+                        Text(
+                            text = "Warning: High min frequency prevents idle scaling and may cause rapid heat & battery drain.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
                 }
             }

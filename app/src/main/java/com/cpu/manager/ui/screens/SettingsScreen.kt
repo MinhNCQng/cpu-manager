@@ -145,6 +145,11 @@ fun SettingsScreen(
                         valueRange = 10f..60f,
                         steps = 9,
                     )
+                    Text(
+                        text = "30–45s is recommended on ColorOS / HyperOS / OneUI so vendor PowerHAL finishes booting first.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }

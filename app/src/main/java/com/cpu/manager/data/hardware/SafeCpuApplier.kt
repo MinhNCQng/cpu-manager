@@ -68,6 +68,18 @@ class SafeCpuApplier(
                 )
             }
 
+            // If user explicitly chose `userspace` governor, also set `scaling_setspeed`
+            if (setting.governor == "userspace" && setting.maxFreqKHz > 0L) {
+                ops.add(
+                    WriteOperation(
+                        id = "p${setting.policyId}_setspeed",
+                        label = "Policy ${setting.policyId} setspeed",
+                        path = "$policyPath/scaling_setspeed",
+                        value = setting.maxFreqKHz.toString(),
+                    ),
+                )
+            }
+
             val hasMin = setting.minFreqKHz > 0L
             val hasMax = setting.maxFreqKHz > 0L
             val currentMin = hw?.currentMinFreqKHz ?: 0L

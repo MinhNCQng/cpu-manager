@@ -98,6 +98,6 @@ data class ApplyReport(
 data class AppSettings(
     val pollingIntervalMs: Long = 1500L,
     val applyOnBoot: Boolean = false,
-    val bootDelaySeconds: Int = 20,
+    val bootDelaySeconds: Int = 30,
     val bootCrashDetected: Boolean = false,
 )
