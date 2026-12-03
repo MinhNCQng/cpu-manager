@@ -1,0 +1,50 @@
+package com.cpu.manager
+
+import com.cpu.manager.data.persistence.JsonProfileRepository
+import com.cpu.manager.domain.model.CpuCluster
+import com.cpu.manager.domain.model.CpuProfile
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class JsonProfileRepositoryTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private val clusters = listOf(
+        CpuCluster(
+            policyId = 0,
+            name = "Efficiency",
+            cpuIds = listOf(0, 1),
+            currentGovernor = "uag",
+            availableGovernors = listOf("uag", "powersave", "performance"),
+            availableFrequenciesKHz = listOf(364_800L, 1_248_000L, 2_265_600L),
+            currentMinFreqKHz = 364_800L,
+            currentMaxFreqKHz = 2_265_600L,
+            hardwareMinFreqKHz = 364_800L,
+            hardwareMaxFreqKHz = 2_265_600L,
+        ),
+    )
+
+    @Test
+    fun `initializes presets, persists custom profiles, and protects default profile`() = runTest {
+        val repo = JsonProfileRepository(tempFolder.root)
+        val initial = repo.ensureInitialized(clusters)
+
+        assertEquals(3, initial.size)
+        assertTrue(initial[0].isDefault)
+        assertFalse(repo.deleteProfile(CpuProfile.DEFAULT_PROFILE_ID))
+
+        val custom = CpuProfile(id = "my_game", name = "Gaming", description = "High perf")
+        assertTrue(repo.saveProfile(custom))
+        assertEquals(4, repo.getProfiles().size)
+
+        assertTrue(repo.deleteProfile("my_game"))
+        assertEquals(3, repo.getProfiles().size)
+    }
+}
