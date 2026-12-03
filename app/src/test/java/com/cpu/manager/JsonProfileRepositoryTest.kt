@@ -47,4 +47,18 @@ class JsonProfileRepositoryTest {
         assertTrue(repo.deleteProfile("my_game"))
         assertEquals(3, repo.getProfiles().size)
     }
+
+    @Test
+    fun `stock default avoids capturing powersave or performance on fresh install`() = runTest {
+        val powersaveClusters = listOf(
+            clusters[0].copy(currentGovernor = "powersave"),
+        )
+        val repo = JsonProfileRepository(tempFolder.root)
+        val profiles = repo.ensureInitialized(powersaveClusters)
+        val stockDefault = profiles.first { it.isDefault }
+
+        assertEquals("uag", stockDefault.clusters[0].governor)
+        assertEquals(364_800L, stockDefault.clusters[0].minFreqKHz)
+        assertEquals(2_265_600L, stockDefault.clusters[0].maxFreqKHz)
+    }
 }

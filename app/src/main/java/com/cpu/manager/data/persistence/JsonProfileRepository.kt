@@ -138,9 +138,10 @@ class JsonProfileRepository(
 
     private fun createDefaultProfile(clusters: List<CpuCluster>): CpuProfile {
         val settings = clusters.map { c ->
+            val stockGovernor = resolveStockGovernor(c)
             ClusterSetting(
                 policyId = c.policyId,
-                governor = c.currentGovernor,
+                governor = stockGovernor,
                 minFreqKHz = c.hardwareMinFreqKHz,
                 maxFreqKHz = c.hardwareMaxFreqKHz,
             )
@@ -152,6 +153,19 @@ class JsonProfileRepository(
             isDefault = true,
             clusters = settings,
         )
+    }
+
+    /**
+     * Avoids capturing extreme governors (`powersave` / `performance`) as Stock Default if the
+     * app is reinstalled while a custom profile is still active on the device without rebooting.
+     */
+    private fun resolveStockGovernor(cluster: CpuCluster): String {
+        if (cluster.currentGovernor != "powersave" && cluster.currentGovernor != "performance") {
+            return cluster.currentGovernor
+        }
+        val preferredDynamic = listOf("uag", "walt", "schedutil", "schedhorizon", "interactive")
+        return preferredDynamic.firstOrNull { it in cluster.availableGovernors }
+            ?: cluster.currentGovernor
     }
 
     private fun createBatterySaverPreset(clusters: List<CpuCluster>): CpuProfile {
