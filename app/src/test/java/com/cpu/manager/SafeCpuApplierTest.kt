@@ -16,14 +16,20 @@ class SafeCpuApplierTest {
 
     private class FakeShell(
         private val rooted: Boolean = true,
-        private val responseLines: List<String> = emptyList(),
+        private val responseQueue: ArrayDeque<List<String>> = ArrayDeque(),
     ) : ShellExecutor {
+        constructor(rooted: Boolean = true, responseLines: List<String>) : this(
+            rooted = rooted,
+            responseQueue = ArrayDeque(listOf(responseLines)),
+        )
+
         var lastCommand: String = ""
         override suspend fun isRootGranted(): Boolean = rooted
         override suspend fun refreshRootStatus(): Boolean = rooted
         override suspend fun exec(command: String, asRoot: Boolean): ShellResult {
             lastCommand = command
-            return ShellResult(0, responseLines)
+            val lines = if (responseQueue.size > 1) responseQueue.removeFirst() else responseQueue.firstOrNull().orEmpty()
+            return ShellResult(0, lines)
         }
     }
 
@@ -114,5 +120,36 @@ class SafeCpuApplierTest {
         assertEquals(1, report.failedCount)
         assertEquals(ApplyStatus.OVERRIDDEN_BY_SYSTEM, report.items.first { it.target.contains("max") }.status)
         assertEquals(ApplyStatus.FAILED, report.items.first { it.target.contains("CPU 1") }.status)
+    }
+
+    @Test
+    fun `re-verifies transient touch boost mismatch and marks applied once settled`() = runTest {
+        val fakeShell = FakeShell(
+            rooted = true,
+            responseQueue = ArrayDeque(
+                listOf(
+                    listOf(
+                        "RES|p0_gov|0|powersave",
+                        "RES|p0_min|0|1344000", // Transient Touch Boost during tap
+                        "RES|p0_max|0|1344000",
+                    ),
+                    listOf(
+                        "CHK|p0_min|364800", // Settled after Touch Boost expires
+                    ),
+                ),
+            ),
+        )
+        val applier = SafeCpuApplier(fakeShell, settleDelayMs = 1L)
+        val profile = CpuProfile(
+            id = "battery",
+            name = "Battery Saver",
+            clusters = listOf(ClusterSetting(0, "powersave", 364_800L, 1_344_000L)),
+        )
+
+        val report = applier.apply(profile, listOf(cluster0))
+
+        assertEquals(3, report.appliedCount)
+        assertEquals(0, report.overriddenCount)
+        assertEquals(0, report.failedCount)
     }
 }

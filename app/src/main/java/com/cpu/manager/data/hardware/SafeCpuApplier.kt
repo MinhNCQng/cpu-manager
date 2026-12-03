@@ -6,6 +6,7 @@ import com.cpu.manager.domain.model.ApplyReport
 import com.cpu.manager.domain.model.ApplyStatus
 import com.cpu.manager.domain.model.CpuCluster
 import com.cpu.manager.domain.model.CpuProfile
+import kotlinx.coroutines.delay
 
 /**
  * Applies a sanitized [CpuProfile] to Linux cpufreq sysfs safely:
@@ -19,6 +20,7 @@ import com.cpu.manager.domain.model.CpuProfile
  */
 class SafeCpuApplier(
     private val shell: ShellExecutor,
+    private val settleDelayMs: Long = 350L,
 ) {
     data class WriteOperation(
         val id: String,
@@ -198,6 +200,35 @@ class SafeCpuApplier(
                 val rc = parts[2].toIntOrNull() ?: -1
                 val actual = parts[3].trim()
                 parsed[id] = rc to actual
+            }
+        }
+
+        // If any write succeeded (rc == 0) but read-back differed (e.g. transient Touch Boost
+        // triggered when the user tapped the UI button), wait briefly and re-verify once.
+        val transientMismatches = operations.filter { op ->
+            val outcome = parsed[op.id]
+            outcome != null && outcome.first == 0 && outcome.second != op.value
+        }
+        if (transientMismatches.isNotEmpty() && settleDelayMs > 0L) {
+            delay(settleDelayMs)
+            val recheckScript = buildString {
+                for (op in transientMismatches) {
+                    appendLine("actual=${'$'}(cat '${op.path}' 2>/dev/null)")
+                    appendLine("echo \"CHK|${op.id}|${'$'}actual\"")
+                }
+            }
+            val recheck = shell.exec(recheckScript, asRoot = true)
+            for (line in recheck.stdout) {
+                if (!line.startsWith("CHK|")) continue
+                val parts = line.split('|', limit = 3)
+                if (parts.size == 3) {
+                    val id = parts[1]
+                    val actual = parts[2].trim()
+                    val prev = parsed[id]
+                    if (prev != null) {
+                        parsed[id] = prev.first to actual
+                    }
+                }
             }
         }
 
