@@ -197,7 +197,7 @@ class SafeCpuApplier(
                 }
                 appendLine("printf '%s\\n' '${op.value}' > '${op.path}' 2>/dev/null; rc=${'$'}?")
                 appendLine("if [ \"${'$'}rc\" -ne 0 ]; then chmod 664 '${op.path}' 2>/dev/null; printf '%s\\n' '${op.value}' > '${op.path}' 2>/dev/null; rc=${'$'}?; fi")
-                appendLine("actual=${'$'}(cat '${op.path}' 2>/dev/null)")
+                appendLine("actual=\"\"; IFS= read -r actual < '${op.path}' 2>/dev/null")
                 appendLine("echo \"RES|${op.id}|${'$'}rc|${'$'}actual\"")
             }
         }
@@ -225,7 +225,7 @@ class SafeCpuApplier(
             delay(settleDelayMs)
             val recheckScript = buildString {
                 for (op in transientMismatches) {
-                    appendLine("actual=${'$'}(cat '${op.path}' 2>/dev/null)")
+                    appendLine("actual=\"\"; IFS= read -r actual < '${op.path}' 2>/dev/null")
                     appendLine("echo \"CHK|${op.id}|${'$'}actual\"")
                 }
             }

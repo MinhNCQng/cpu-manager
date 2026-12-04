@@ -35,7 +35,7 @@ class AppContainer(application: Application) {
             shell = shellExecutor,
             batteryTempFallbackProvider = batteryTempFallback,
         ),
-        applier = SafeCpuApplier(shellExecutor),
+        applier = SafeCpuApplier(shellExecutor, settleDelayMs = 0L),
     )
     val profileRepository: ProfileRepository = JsonProfileRepository(application.filesDir)
     val settingsRepository: SettingsRepository = DataStoreSettingsRepository(application)
@@ -53,6 +53,8 @@ class CpuManagerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Pre-warm the persistent root shell asynchronously during app startup
+        Shell.getShell { }
         container = AppContainer(this)
     }
 

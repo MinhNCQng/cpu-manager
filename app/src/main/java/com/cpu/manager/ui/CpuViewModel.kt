@@ -146,17 +146,15 @@ class CpuViewModel(application: Application) : AndroidViewModel(application) {
                     profile = profile,
                     currentClusters = _uiState.value.systemState.clusters,
                 )
+                consecutiveDriftTicks = 0
                 refreshOnce()
                 val summary = when {
                     !report.rootGranted -> "Root access is required to apply CPU profiles"
-                    report.isFullyApplied -> "Applied '${profile.name}' (${report.appliedCount}/${report.items.size} verified)"
-                    report.overriddenCount > 0 && report.failedCount == 0 ->
-                        "Applied '${profile.name}' (${report.overriddenCount} adjusted by system/PowerHAL)"
-                    else -> "Applied '${profile.name}': ${report.appliedCount} ok, ${report.overriddenCount} adjusted, ${report.failedCount} failed"
+                    report.failedCount > 0 -> "Applied '${profile.name}' (${report.failedCount} failed)"
+                    else -> "Applied '${profile.name}'"
                 }
                 _uiState.update {
                     it.copy(
-                        lastApplyReport = report,
                         snackbarMessage = summary,
                     )
                 }

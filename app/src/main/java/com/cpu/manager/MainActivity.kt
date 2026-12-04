@@ -31,7 +31,6 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cpu.manager.ui.CpuViewModel
-import com.cpu.manager.ui.components.ApplyReportDialog
 import com.cpu.manager.ui.screens.DashboardScreen
 import com.cpu.manager.ui.screens.EditProfileDialog
 import com.cpu.manager.ui.screens.ProfilesScreen
@@ -136,13 +135,6 @@ private fun CpuManagerRoot(
             hardwareClusters = uiState.systemState.clusters,
             onDismiss = viewModel::dismissEdit,
             onSave = viewModel::saveProfile,
-        )
-    }
-
-    uiState.lastApplyReport?.let { report ->
-        ApplyReportDialog(
-            report = report,
-            onDismiss = viewModel::dismissApplyReport,
         )
     }
 }

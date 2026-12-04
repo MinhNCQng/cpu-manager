@@ -91,9 +91,15 @@ class SysfsBatchReader(
         val script = """
             for z in /sys/class/thermal/thermal_zone*; do
               [ -d "${'$'}z" ] || continue
-              t=${'$'}(cat "${'$'}z/type" 2>/dev/null)
-              v=${'$'}(cat "${'$'}z/temp" 2>/dev/null)
-              echo "${'$'}z|${'$'}t|${'$'}v"
+              t=""
+              IFS= read -r t < "${'$'}z/type" 2>/dev/null
+              case "${'$'}t" in
+                *[cC][pP][uU]*|*[bB][aA][tT][tT]*|*[sS][oO][cC]*|*[tT][sS][eE][nN][sS]*|[bB][iI][gG]|[mM][iI][dD]|[lL][iI][tT][tT][lL][eE])
+                  v=""
+                  IFS= read -r v < "${'$'}z/temp" 2>/dev/null
+                  echo "${'$'}z|${'$'}t|${'$'}v"
+                  ;;
+              esac
             done
         """.trimIndent()
 
@@ -122,41 +128,48 @@ class SysfsBatchReader(
         isRoot: Boolean,
         zones: ThermalZoneSelection,
     ): RawSnapshot {
-        val cpuTempCmd = zones.cpuZone?.path?.let { "echo \"CPU_TEMP=${'$'}(cat '$it' 2>/dev/null)\"" } ?: ""
-        val batTempCmd = zones.batteryZone?.path?.let { "echo \"BAT_TEMP=${'$'}(cat '$it' 2>/dev/null)\"" } ?: ""
+        val cpuTempCmd = zones.cpuZone?.path?.let { "r1 '$it'; echo \"CPU_TEMP=${'$'}v\"" } ?: ""
+        val batTempCmd = zones.batteryZone?.path?.let { "r1 '$it'; echo \"BAT_TEMP=${'$'}v\"" } ?: ""
 
         val script = """
+            r1() { v=""; IFS= read -r v < "${'$'}1" 2>/dev/null; }
             echo "===STAT==="
-            grep '^cpu' /proc/stat 2>/dev/null
+            while IFS= read -r line; do
+              case "${'$'}line" in
+                cpu*) echo "${'$'}line" ;;
+                *) break ;;
+              esac
+            done < /proc/stat 2>/dev/null
             echo "===POLICIES==="
             for p in /sys/devices/system/cpu/cpufreq/policy*; do
               [ -d "${'$'}p" ] || continue
               id=${'$'}{p##*policy}
-              echo "P:${'$'}id:related=${'$'}(cat ${'$'}p/related_cpus 2>/dev/null)"
-              echo "P:${'$'}id:affected=${'$'}(cat ${'$'}p/affected_cpus 2>/dev/null)"
-              echo "P:${'$'}id:gov=${'$'}(cat ${'$'}p/scaling_governor 2>/dev/null)"
-              echo "P:${'$'}id:avail_gov=${'$'}(cat ${'$'}p/scaling_available_governors 2>/dev/null)"
-              af=${'$'}(cat ${'$'}p/scaling_available_frequencies 2>/dev/null)
+              r1 "${'$'}p/related_cpus"; echo "P:${'$'}id:related=${'$'}v"
+              r1 "${'$'}p/affected_cpus"; echo "P:${'$'}id:affected=${'$'}v"
+              r1 "${'$'}p/scaling_governor"; echo "P:${'$'}id:gov=${'$'}v"
+              r1 "${'$'}p/scaling_available_governors"; echo "P:${'$'}id:avail_gov=${'$'}v"
+              r1 "${'$'}p/scaling_available_frequencies"; af="${'$'}v"
               if [ -z "${'$'}af" ] && [ -r "${'$'}p/stats/time_in_state" ]; then
-                af=${'$'}(while read f _; do printf '%s ' "${'$'}f"; done < "${'$'}p/stats/time_in_state" 2>/dev/null)
+                af=""
+                while read -r f _; do af="${'$'}af ${'$'}f"; done < "${'$'}p/stats/time_in_state" 2>/dev/null
               fi
               echo "P:${'$'}id:avail_freq=${'$'}af"
-              echo "P:${'$'}id:min=${'$'}(cat ${'$'}p/scaling_min_freq 2>/dev/null)"
-              echo "P:${'$'}id:max=${'$'}(cat ${'$'}p/scaling_max_freq 2>/dev/null)"
-              echo "P:${'$'}id:hw_min=${'$'}(cat ${'$'}p/cpuinfo_min_freq 2>/dev/null)"
-              echo "P:${'$'}id:hw_max=${'$'}(cat ${'$'}p/cpuinfo_max_freq 2>/dev/null)"
-              cur=${'$'}(cat ${'$'}p/scaling_cur_freq 2>/dev/null)
-              [ -z "${'$'}cur" ] && cur=${'$'}(cat ${'$'}p/cpuinfo_cur_freq 2>/dev/null)
-              echo "P:${'$'}id:cur=${'$'}cur"
+              r1 "${'$'}p/scaling_min_freq"; echo "P:${'$'}id:min=${'$'}v"
+              r1 "${'$'}p/scaling_max_freq"; echo "P:${'$'}id:max=${'$'}v"
+              r1 "${'$'}p/cpuinfo_min_freq"; echo "P:${'$'}id:hw_min=${'$'}v"
+              r1 "${'$'}p/cpuinfo_max_freq"; echo "P:${'$'}id:hw_max=${'$'}v"
+              r1 "${'$'}p/scaling_cur_freq"
+              [ -z "${'$'}v" ] && r1 "${'$'}p/cpuinfo_cur_freq"
+              echo "P:${'$'}id:cur=${'$'}v"
             done
             echo "===CORES==="
             for c in /sys/devices/system/cpu/cpu[0-9]*; do
               [ -d "${'$'}c" ] || continue
               id=${'$'}{c##*cpu}
-              echo "C:${'$'}id:online=${'$'}(cat ${'$'}c/online 2>/dev/null)"
-              ccur=${'$'}(cat ${'$'}c/cpufreq/scaling_cur_freq 2>/dev/null)
-              [ -z "${'$'}ccur" ] && ccur=${'$'}(cat ${'$'}c/cpufreq/cpuinfo_cur_freq 2>/dev/null)
-              echo "C:${'$'}id:cur=${'$'}ccur"
+              r1 "${'$'}c/online"; echo "C:${'$'}id:online=${'$'}v"
+              r1 "${'$'}c/cpufreq/scaling_cur_freq"
+              [ -z "${'$'}v" ] && r1 "${'$'}c/cpufreq/cpuinfo_cur_freq"
+              echo "C:${'$'}id:cur=${'$'}v"
             done
             echo "===THERMAL==="
             $cpuTempCmd
