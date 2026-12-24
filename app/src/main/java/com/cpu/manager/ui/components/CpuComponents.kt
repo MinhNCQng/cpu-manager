@@ -7,23 +7,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Thermostat
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -34,31 +28,18 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.cpu.manager.domain.model.ApplyReport
-import com.cpu.manager.domain.model.ApplyStatus
 import com.cpu.manager.domain.model.CpuCluster
 import com.cpu.manager.domain.model.CpuCore
 import com.cpu.manager.domain.model.CpuProfile
 import com.cpu.manager.domain.model.SystemCpuState
+import com.cpu.manager.domain.model.formatFrequencyKHz
 import java.util.Locale
-
-fun formatFreqMHz(khz: Long): String {
-    if (khz <= 0L) return "Offline"
-    val mhz = khz / 1000.0
-    return if (mhz >= 1000.0) {
-        String.format(Locale.US, "%.2f GHz", mhz / 1000.0)
-    } else {
-        String.format(Locale.US, "%.0f MHz", mhz)
-    }
-}
 
 @Composable
 fun OverallUsageCard(
@@ -159,10 +140,10 @@ fun OverallUsageCard(
                 )
             }
 
-            if (state.isFallbackData) {
+            if (state.clusters.isEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Showing fallback hardware preview (sysfs unavailable)",
+                    text = "CPU sysfs unavailable. Grant root access to read hardware state.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -262,7 +243,7 @@ fun ClusterCard(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "${formatFreqMHz(cluster.currentMinFreqKHz)} – ${formatFreqMHz(cluster.currentMaxFreqKHz)}",
+                        text = "${formatFrequencyKHz(cluster.currentMinFreqKHz)} – ${formatFrequencyKHz(cluster.currentMaxFreqKHz)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -311,7 +292,7 @@ fun CoreUsageRow(
             )
             Text(
                 text = if (core.isOnline) {
-                    "${formatFreqMHz(core.currentFreqKHz)}  •  ${core.usagePercent}%"
+                    "${formatFrequencyKHz(core.currentFreqKHz)}  •  ${core.usagePercent}%"
                 } else {
                     "Offline"
                 },
@@ -334,67 +315,3 @@ fun CoreUsageRow(
     }
 }
 
-@Composable
-fun ApplyReportDialog(
-    report: ApplyReport,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Apply Report: ${report.profileName}") },
-        text = {
-            if (!report.rootGranted) {
-                Text("Root access was not granted. Please grant root in KernelSU / Magisk / APatch and try again.")
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp),
-                ) {
-                    items(report.items) { item ->
-                        val (icon, tint) = when (item.status) {
-                            ApplyStatus.APPLIED -> Icons.Default.CheckCircle to Color(0xFF34D399)
-                            ApplyStatus.OVERRIDDEN_BY_SYSTEM -> Icons.Default.Warning to Color(0xFFFBBF24)
-                            ApplyStatus.FAILED -> Icons.Default.Error to Color(0xFFF87171)
-                            ApplyStatus.SKIPPED -> Icons.Default.Warning to MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                        Row(
-                            verticalAlignment = Alignment.Top,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = tint,
-                                modifier = Modifier
-                                    .padding(top = 2.dp)
-                                    .size(18.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    text = "${item.target}: ${item.requestedValue}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                if (item.message != null) {
-                                    Text(
-                                        text = item.message,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("OK")
-            }
-        },
-    )
-}

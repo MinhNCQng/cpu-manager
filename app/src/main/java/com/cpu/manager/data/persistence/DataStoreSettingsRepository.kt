@@ -32,16 +32,16 @@ class DataStoreSettingsRepository(
 
     override val settings: Flow<AppSettings> = context.cpuSettingsDataStore.data.map { prefs ->
         AppSettings(
-            pollingIntervalMs = (prefs[Keys.POLLING_INTERVAL_MS] ?: 1500L).coerceIn(500L, 10_000L),
+            pollingIntervalMs = (prefs[Keys.POLLING_INTERVAL_MS] ?: 1500L).coerceIn(500L, 5000L),
             applyOnBoot = prefs[Keys.APPLY_ON_BOOT] ?: false,
-            bootDelaySeconds = (prefs[Keys.BOOT_DELAY_SECONDS] ?: 30).coerceIn(5, 120),
+            bootDelaySeconds = (prefs[Keys.BOOT_DELAY_SECONDS] ?: 30).coerceIn(10, 60),
             bootCrashDetected = prefs[Keys.BOOT_CRASH_DETECTED] ?: false,
         )
     }
 
     override suspend fun setPollingIntervalMs(intervalMs: Long) {
         context.cpuSettingsDataStore.edit {
-            it[Keys.POLLING_INTERVAL_MS] = intervalMs.coerceIn(500L, 10_000L)
+            it[Keys.POLLING_INTERVAL_MS] = intervalMs.coerceIn(500L, 5000L)
         }
     }
 
@@ -56,7 +56,7 @@ class DataStoreSettingsRepository(
 
     override suspend fun setBootDelaySeconds(seconds: Int) {
         context.cpuSettingsDataStore.edit {
-            it[Keys.BOOT_DELAY_SECONDS] = seconds.coerceIn(5, 120)
+            it[Keys.BOOT_DELAY_SECONDS] = seconds.coerceIn(10, 60)
         }
     }
 

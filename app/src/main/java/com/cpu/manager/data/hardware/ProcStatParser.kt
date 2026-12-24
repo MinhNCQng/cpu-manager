@@ -47,12 +47,6 @@ class ProcStatParser {
         return overallUsage to coreUsages
     }
 
-    @Synchronized
-    fun reset() {
-        previousOverall = null
-        previousPerCore.clear()
-    }
-
     private fun computeDeltaPercent(prev: CpuTimes?, curr: CpuTimes): Int {
         if (prev == null) return 0
         val totalDelta = curr.total - prev.total

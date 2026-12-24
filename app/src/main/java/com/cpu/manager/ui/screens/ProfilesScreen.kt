@@ -35,7 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cpu.manager.domain.model.CpuProfile
 import com.cpu.manager.ui.CpuUiState
-import com.cpu.manager.ui.components.formatFreqMHz
+import com.cpu.manager.domain.model.formatFrequencyKHz
 
 @Composable
 fun ProfilesScreen(
@@ -157,7 +157,7 @@ private fun ProfileCard(
 
             profile.clusters.forEach { cs ->
                 Text(
-                    text = "Policy ${cs.policyId}: ${cs.governor}  •  ${formatFreqMHz(cs.minFreqKHz)} – ${formatFreqMHz(cs.maxFreqKHz)}",
+                    text = "Policy ${cs.policyId}: ${cs.governor}  •  ${formatFrequencyKHz(cs.minFreqKHz)} – ${formatFrequencyKHz(cs.maxFreqKHz)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

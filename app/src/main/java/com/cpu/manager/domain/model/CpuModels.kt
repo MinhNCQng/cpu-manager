@@ -19,8 +19,6 @@ data class CpuCore(
     val cpuId: Int,
     val policyId: Int,
     val currentFreqKHz: Long,
-    val minFreqKHz: Long,
-    val maxFreqKHz: Long,
     val usagePercent: Int,
     val isOnline: Boolean,
 )
@@ -39,8 +37,6 @@ data class SystemCpuState(
     val cores: List<CpuCore> = emptyList(),
     val activeProfileId: String? = null,
     val isRootGranted: Boolean = false,
-    val isFallbackData: Boolean = false,
-    val timestampMs: Long = 0L,
 )
 
 @Serializable
@@ -58,7 +54,6 @@ data class CpuProfile(
     val description: String = "",
     val isDefault: Boolean = false,
     val clusters: List<ClusterSetting> = emptyList(),
-    val coreOnlineStates: Map<Int, Boolean> = emptyMap(),
     val updatedAtMs: Long = System.currentTimeMillis(),
 ) {
     companion object {
@@ -68,31 +63,12 @@ data class CpuProfile(
     }
 }
 
-enum class ApplyStatus {
-    APPLIED,
-    OVERRIDDEN_BY_SYSTEM,
-    FAILED,
-    SKIPPED,
-}
-
-data class ApplyItemResult(
-    val target: String,
-    val requestedValue: String,
-    val actualValue: String? = null,
-    val status: ApplyStatus,
-    val message: String? = null,
-)
-
 data class ApplyReport(
-    val profileName: String,
-    val items: List<ApplyItemResult>,
     val rootGranted: Boolean,
+    val appliedCount: Int = 0,
+    val failedCount: Int = 0,
 ) {
-    val appliedCount: Int get() = items.count { it.status == ApplyStatus.APPLIED }
-    val overriddenCount: Int get() = items.count { it.status == ApplyStatus.OVERRIDDEN_BY_SYSTEM }
-    val failedCount: Int get() = items.count { it.status == ApplyStatus.FAILED }
-    val isFullyApplied: Boolean get() = rootGranted && failedCount == 0 && overriddenCount == 0
-    val hasAnySuccess: Boolean get() = appliedCount > 0 || overriddenCount > 0
+    val hasAnySuccess: Boolean get() = appliedCount > 0
 }
 
 data class AppSettings(

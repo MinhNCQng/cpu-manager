@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.cpu.manager.domain.model.ClusterSetting
 import com.cpu.manager.domain.model.CpuCluster
 import com.cpu.manager.domain.model.CpuProfile
-import com.cpu.manager.ui.components.formatFreqMHz
+import com.cpu.manager.domain.model.formatFrequencyKHz
 
 @Composable
 fun EditProfileDialog(
@@ -233,7 +233,7 @@ private fun FrequencyDropdown(
         modifier = modifier,
     ) {
         OutlinedTextField(
-            value = formatFreqMHz(selectedKHz),
+            value = formatFrequencyKHz(selectedKHz),
             onValueChange = {},
             readOnly = true,
             label = { Text(label) },
@@ -248,7 +248,7 @@ private fun FrequencyDropdown(
         ) {
             optionsKHz.forEach { freq ->
                 DropdownMenuItem(
-                    text = { Text(formatFreqMHz(freq)) },
+                    text = { Text(formatFrequencyKHz(freq)) },
                     onClick = {
                         onSelected(freq)
                         expanded = false

@@ -54,4 +54,20 @@ class DetectProfileDriftUseCaseTest {
         assertTrue(drifts[0].contains("gov"))
         assertTrue(drifts[1].contains("max"))
     }
+
+    @Test
+    fun `ignores stock default profile because vendor caps are expected`() {
+        val stockDefault = CpuProfile(
+            id = CpuProfile.DEFAULT_PROFILE_ID,
+            name = "Stock Default",
+            isDefault = true,
+            clusters = listOf(ClusterSetting(0, "uag", 364_800L, 2_265_600L)),
+        )
+        val capped = cluster0.copy(
+            currentGovernor = "uag",
+            currentMaxFreqKHz = 1_920_000L,
+        )
+
+        assertTrue(detector.detectDrifts(stockDefault, listOf(capped)).isEmpty())
+    }
 }

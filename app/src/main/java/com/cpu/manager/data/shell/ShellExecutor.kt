@@ -7,14 +7,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class ShellResult(
-    val exitCode: Int,
     val stdout: List<String>,
-    val stderr: List<String> = emptyList(),
-) {
-    val isSuccess: Boolean get() = exitCode == 0
-    val outputText: String get() = stdout.joinToString("\n")
-    val errorText: String get() = stderr.joinToString("\n")
-}
+)
 
 interface ShellExecutor {
     suspend fun isRootGranted(): Boolean
@@ -33,10 +27,7 @@ class LibsuShellExecutor : ShellExecutor {
 
     override suspend fun isRootGranted(): Boolean = withContext(Dispatchers.IO) {
         shellMutex.withLock {
-            runCatching {
-                val cached = Shell.isAppGrantedRoot()
-                cached ?: Shell.getShell().isRoot
-            }.getOrDefault(false)
+            runCatching { Shell.getShell().isRoot }.getOrDefault(false)
         }
     }
 
@@ -55,26 +46,14 @@ class LibsuShellExecutor : ShellExecutor {
                 runCatching {
                     val shell = Shell.getShell()
                     if (asRoot && !shell.isRoot) {
-                        return@withLock ShellResult(
-                            exitCode = 126,
-                            stdout = emptyList(),
-                            stderr = listOf("Root access not granted"),
-                        )
+                        return@withLock ShellResult(emptyList())
                     }
                     val out = mutableListOf<String>()
                     val err = mutableListOf<String>()
-                    val result = Shell.cmd(command).to(out, err).exec()
-                    ShellResult(
-                        exitCode = result.code,
-                        stdout = out,
-                        stderr = err,
-                    )
+                    Shell.cmd(command).to(out, err).exec()
+                    ShellResult(out)
                 }.getOrElse { ex ->
-                    ShellResult(
-                        exitCode = -1,
-                        stdout = emptyList(),
-                        stderr = listOf(ex.message ?: "Shell execution error"),
-                    )
+                    ShellResult(listOf(ex.message ?: "Shell execution error"))
                 }
             }
         }

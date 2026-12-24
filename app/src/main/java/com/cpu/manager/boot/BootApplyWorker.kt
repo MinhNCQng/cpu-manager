@@ -27,7 +27,7 @@ class BootApplyWorker(
         settingsRepo.markBootApplyInProgress(true)
         return try {
             val currentState = container.hardwareRepository.readSystemState(activeId)
-            if (!currentState.isRootGranted) {
+            if (!currentState.isRootGranted || currentState.clusters.isEmpty()) {
                 Result.failure()
             } else {
                 container.applyProfileUseCase(profile, currentState.clusters)

@@ -8,7 +8,6 @@ import com.cpu.manager.domain.model.SystemCpuState
 import kotlinx.coroutines.flow.Flow
 
 interface HardwareRepository {
-    suspend fun isRootGranted(): Boolean
     suspend fun refreshRootStatus(): Boolean
     suspend fun readSystemState(activeProfileId: String?): SystemCpuState
     suspend fun applyProfile(

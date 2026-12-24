@@ -13,8 +13,6 @@ class AndroidHardwareRepository(
     private val applier: SafeCpuApplier = SafeCpuApplier(shell),
 ) : HardwareRepository {
 
-    override suspend fun isRootGranted(): Boolean = shell.isRootGranted()
-
     override suspend fun refreshRootStatus(): Boolean {
         reader.invalidateThermalCache()
         return shell.refreshRootStatus()

@@ -11,15 +11,6 @@ class ValidateProfileUseCase {
     fun sanitize(profile: CpuProfile, hardwareClusters: List<CpuCluster>): CpuProfile {
         val clusterMap = hardwareClusters.associateBy { it.policyId }
 
-        // Protect cpu0 and the leader (lowest-ID) core of every cluster so cpufreq/policy*
-        // directories are never torn down by offlining an entire cluster.
-        val protectedCores = buildSet {
-            add(0)
-            hardwareClusters.forEach { cluster ->
-                cluster.cpuIds.minOrNull()?.let { add(it) }
-            }
-        }
-
         val sanitizedClusters = profile.clusters.map { setting ->
             val hw = clusterMap[setting.policyId]
             val cleanGovernor = sanitizeGovernor(setting.governor, hw)
@@ -31,14 +22,10 @@ class ValidateProfileUseCase {
             )
         }
 
-        val sanitizedCores = profile.coreOnlineStates
-            .filter { (cpuId, online) -> cpuId > 0 && (online || cpuId !in protectedCores) }
-
         return profile.copy(
             name = profile.name.trim().ifBlank { "Custom Profile" },
             description = profile.description.trim(),
             clusters = sanitizedClusters,
-            coreOnlineStates = sanitizedCores,
         )
     }
 
@@ -57,21 +44,27 @@ class ValidateProfileUseCase {
         setting: ClusterSetting,
         hw: CpuCluster?,
     ): Pair<Long, Long> {
-        var minF = setting.minFreqKHz.coerceAtLeast(0L)
-        var maxF = setting.maxFreqKHz.coerceAtLeast(0L)
+        var minF = setting.minFreqKHz
+        var maxF = setting.maxFreqKHz
 
         if (hw != null) {
             val hwMin = hw.hardwareMinFreqKHz.coerceAtLeast(0L)
             val hwMax = hw.hardwareMaxFreqKHz.coerceAtLeast(hwMin)
-            if (minF > 0L) minF = minF.coerceIn(hwMin, hwMax)
-            if (maxF > 0L) maxF = maxF.coerceIn(hwMin, hwMax)
+            // Fill missing bounds from current hardware state so every saved profile has both bounds.
+            if (minF <= 0L) minF = hw.currentMinFreqKHz.takeIf { it > 0L } ?: hwMin
+            if (maxF <= 0L) maxF = hw.currentMaxFreqKHz.takeIf { it > 0L } ?: hwMax
+            minF = minF.coerceIn(hwMin, hwMax)
+            maxF = maxF.coerceIn(hwMin, hwMax)
 
             // Snap to nearest valid OPP table entry when kernel exposes a real frequency table (> 2 entries)
             val oppTable = hw.availableFrequenciesKHz
             if (oppTable.size > 2) {
-                if (minF > 0L) minF = snapToNearest(minF, oppTable)
-                if (maxF > 0L) maxF = snapToNearest(maxF, oppTable)
+                minF = snapToNearest(minF, oppTable)
+                maxF = snapToNearest(maxF, oppTable)
             }
+        } else {
+            minF = minF.coerceAtLeast(0L)
+            maxF = maxF.coerceAtLeast(0L)
         }
 
         if (minF > 0L && maxF > 0L && minF > maxF) {

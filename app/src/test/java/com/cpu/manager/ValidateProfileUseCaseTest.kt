@@ -5,7 +5,6 @@ import com.cpu.manager.domain.model.CpuCluster
 import com.cpu.manager.domain.model.CpuProfile
 import com.cpu.manager.domain.usecase.ValidateProfileUseCase
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class ValidateProfileUseCaseTest {
@@ -38,7 +37,6 @@ class ValidateProfileUseCaseTest {
                     maxFreqKHz = 100_000L,
                 ),
             ),
-            coreOnlineStates = mapOf(0 to false, 1 to true),
         )
 
         val clean = validator.sanitize(malicious, listOf(sampleCluster))
@@ -47,17 +45,10 @@ class ValidateProfileUseCaseTest {
         assertEquals("uag", clean.clusters[0].governor)
         assertEquals(364_800L, clean.clusters[0].minFreqKHz)
         assertEquals(364_800L, clean.clusters[0].maxFreqKHz)
-        assertFalse(clean.coreOnlineStates.containsKey(0))
-        assertEquals(true, clean.coreOnlineStates[1])
     }
 
     @Test
-    fun `snaps frequencies to nearest OPP and protects cluster leader cores from offline`() {
-        val cluster4 = sampleCluster.copy(
-            policyId = 4,
-            name = "Prime",
-            cpuIds = listOf(4, 5, 6),
-        )
+    fun `snaps frequencies to nearest OPP`() {
         val profile = CpuProfile(
             id = "snap",
             name = "Snap Test",
@@ -69,17 +60,26 @@ class ValidateProfileUseCaseTest {
                     maxFreqKHz = 1_500_000L,  // closest OPP is 1_248_000L
                 ),
             ),
-            coreOnlineStates = mapOf(
-                4 to false, // leader of policy4 -> must be stripped
-                5 to false, // non-leader -> allowed
-            ),
         )
 
-        val clean = validator.sanitize(profile, listOf(sampleCluster, cluster4))
+        val clean = validator.sanitize(profile, listOf(sampleCluster))
 
         assertEquals(364_800L, clean.clusters[0].minFreqKHz)
         assertEquals(1_248_000L, clean.clusters[0].maxFreqKHz)
-        assertFalse(clean.coreOnlineStates.containsKey(4))
-        assertEquals(false, clean.coreOnlineStates[5])
+    }
+
+    @Test
+    fun `fills missing bounds from current hardware state`() {
+        val cluster = sampleCluster.copy(currentMinFreqKHz = 364_800L)
+        val profile = CpuProfile(
+            id = "partial",
+            name = "Partial",
+            clusters = listOf(ClusterSetting(0, "uag", 0L, 0L)),
+        )
+
+        val clean = validator.sanitize(profile, listOf(cluster))
+
+        assertEquals(364_800L, clean.clusters[0].minFreqKHz)
+        assertEquals(2_265_600L, clean.clusters[0].maxFreqKHz)
     }
 }

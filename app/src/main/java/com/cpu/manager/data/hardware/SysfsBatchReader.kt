@@ -7,7 +7,6 @@ import com.cpu.manager.domain.model.SystemCpuState
 import com.cpu.manager.domain.model.ThermalInfo
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.io.File
 
 /**
  * Reads all CPU cluster, per-core, usage, and thermal sysfs nodes in a single batched
@@ -23,9 +22,6 @@ class SysfsBatchReader(
     @Volatile
     private var thermalSelection: ThermalZoneSelection? = null
 
-    private val prevIdleMicros = mutableMapOf<Int, Long>()
-    private val prevIdleNanos = mutableMapOf<Int, Long>()
-
     suspend fun readSystemState(activeProfileId: String?): SystemCpuState = readMutex.withLock {
         val isRoot = shell.isRootGranted()
 
@@ -39,15 +35,10 @@ class SysfsBatchReader(
 
         val snapshot = readBatchedSnapshot(isRoot, zones)
         val clusters = parseClusters(snapshot.policyBlocks)
-        val allCpuIds = (clusters.flatMap { it.cpuIds } + snapshot.coreBlocks.keys)
-            .distinct()
-            .sorted()
-            .ifEmpty { (0 until Runtime.getRuntime().availableProcessors().coerceAtLeast(1)).toList() }
-
         val (overallFromStat, perCoreFromStat) = if (snapshot.procStatLines.isNotEmpty()) {
             procStatParser.parse(snapshot.procStatLines)
         } else {
-            readCpuUsageFromIdleFallback(allCpuIds)
+            0 to emptyMap()
         }
 
         val cores = parseCores(clusters, snapshot.policyBlocks, snapshot.coreBlocks, perCoreFromStat)
@@ -60,26 +51,18 @@ class SysfsBatchReader(
         val sysfsBatteryTemp = ThermalZoneResolver.normalizeCelsius(snapshot.batteryTempRaw)
         val batteryTemp = sysfsBatteryTemp ?: batteryTempFallbackProvider()
 
-        val thermal = ThermalInfo(
-            cpuTempCelsius = ThermalZoneResolver.normalizeCelsius(snapshot.cpuTempRaw),
-            cpuSensorName = zones.cpuZone?.type,
-            batteryTempCelsius = batteryTemp,
-            batterySensorName = if (sysfsBatteryTemp != null) zones.batteryZone?.type else "BatteryManager",
-        )
-
-        if (clusters.isEmpty() && cores.isEmpty()) {
-            return@withLock buildFallbackState(effectiveOverall, activeProfileId, isRoot, thermal)
-        }
-
         return@withLock SystemCpuState(
             overallUsagePercent = effectiveOverall.coerceIn(0, 100),
-            thermal = thermal,
+            thermal = ThermalInfo(
+                cpuTempCelsius = ThermalZoneResolver.normalizeCelsius(snapshot.cpuTempRaw),
+                cpuSensorName = zones.cpuZone?.type,
+                batteryTempCelsius = batteryTemp,
+                batterySensorName = if (sysfsBatteryTemp != null) zones.batteryZone?.type else "BatteryManager",
+            ),
             clusters = clusters,
             cores = cores,
             activeProfileId = activeProfileId,
             isRootGranted = isRoot,
-            isFallbackData = false,
-            timestampMs = System.currentTimeMillis(),
         )
     }
 
@@ -195,25 +178,11 @@ class SysfsBatchReader(
             }
             when (section) {
                 "STAT" -> if (line.startsWith("cpu")) statLines.add(line)
-                "POLICIES" -> if (line.startsWith("P:")) {
-                    val firstColon = line.indexOf(':', 2)
-                    val eq = line.indexOf('=', firstColon + 1)
-                    if (firstColon > 2 && eq > firstColon) {
-                        val id = line.substring(2, firstColon).toIntOrNull() ?: continue
-                        val key = line.substring(firstColon + 1, eq)
-                        val value = line.substring(eq + 1).trim()
-                        policies.getOrPut(id) { mutableMapOf() }[key] = value
-                    }
+                "POLICIES" -> parseKeyValueLine(line, "P:")?.let { (id, key, value) ->
+                    policies.getOrPut(id) { mutableMapOf() }[key] = value
                 }
-                "CORES" -> if (line.startsWith("C:")) {
-                    val firstColon = line.indexOf(':', 2)
-                    val eq = line.indexOf('=', firstColon + 1)
-                    if (firstColon > 2 && eq > firstColon) {
-                        val id = line.substring(2, firstColon).toIntOrNull() ?: continue
-                        val key = line.substring(firstColon + 1, eq)
-                        val value = line.substring(eq + 1).trim()
-                        cores.getOrPut(id) { mutableMapOf() }[key] = value
-                    }
+                "CORES" -> parseKeyValueLine(line, "C:")?.let { (id, key, value) ->
+                    cores.getOrPut(id) { mutableMapOf() }[key] = value
                 }
                 "THERMAL" -> {
                     when {
@@ -231,6 +200,15 @@ class SysfsBatchReader(
             cpuTempRaw = cpuTempRaw,
             batteryTempRaw = batTempRaw,
         )
+    }
+
+    private fun parseKeyValueLine(line: String, prefix: String): Triple<Int, String, String>? {
+        if (!line.startsWith(prefix)) return null
+        val firstColon = line.indexOf(':', 2)
+        val eq = line.indexOf('=', firstColon + 1)
+        if (firstColon <= 2 || eq <= firstColon) return null
+        val id = line.substring(2, firstColon).toIntOrNull() ?: return null
+        return Triple(id, line.substring(firstColon + 1, eq), line.substring(eq + 1).trim())
     }
 
     private fun parseClusters(policyBlocks: Map<Int, Map<String, String>>): List<CpuCluster> {
@@ -326,99 +304,10 @@ class SysfsBatchReader(
                 cpuId = cpuId,
                 policyId = cluster?.policyId ?: 0,
                 currentFreqKHz = if (isOnline) curFreq else 0L,
-                minFreqKHz = cluster?.currentMinFreqKHz ?: 0L,
-                maxFreqKHz = cluster?.currentMaxFreqKHz ?: 0L,
                 usagePercent = if (isOnline) usage.coerceIn(0, 100) else 0,
                 isOnline = isOnline,
             )
         }
-    }
-
-    private fun readCpuUsageFromIdleFallback(cpuIds: List<Int>): Pair<Int, Map<Int, Int>> {
-        val nowNanos = System.nanoTime()
-        val usages = mutableMapOf<Int, Int>()
-        for (cpuId in cpuIds) {
-            val idleDir = File("/sys/devices/system/cpu/cpu$cpuId/cpuidle")
-            val states = idleDir.listFiles { _, name -> name.startsWith("state") } ?: continue
-            var totalIdleUs = 0L
-            for (state in states) {
-                val timeText = runCatching { File(state, "time").readText().trim() }.getOrNull()
-                totalIdleUs += timeText?.toLongOrNull() ?: 0L
-            }
-            val prevIdle = prevIdleMicros[cpuId]
-            val prevTime = prevIdleNanos[cpuId]
-            if (prevIdle != null && prevTime != null) {
-                val wallUs = (nowNanos - prevTime) / 1_000L
-                val deltaIdleUs = (totalIdleUs - prevIdle).coerceAtLeast(0L)
-                if (wallUs > 0L) {
-                    val busyPct = (((wallUs - deltaIdleUs).coerceAtLeast(0L) * 100L) / wallUs)
-                        .toInt()
-                        .coerceIn(0, 100)
-                    usages[cpuId] = busyPct
-                }
-            }
-            prevIdleMicros[cpuId] = totalIdleUs
-            prevIdleNanos[cpuId] = nowNanos
-        }
-        val overall = if (usages.isNotEmpty()) usages.values.average().toInt().coerceIn(0, 100) else 0
-        return overall to usages
-    }
-
-    private fun buildFallbackState(
-        overallUsage: Int,
-        activeProfileId: String?,
-        isRoot: Boolean,
-        thermal: ThermalInfo,
-    ): SystemCpuState {
-        val clusters = listOf(
-            CpuCluster(
-                policyId = 0,
-                name = "Efficiency (Policy 0)",
-                cpuIds = listOf(0, 1, 2, 3),
-                currentGovernor = "schedutil",
-                availableGovernors = listOf("schedutil", "powersave", "performance"),
-                availableFrequenciesKHz = listOf(300_000L, 672_000L, 1_209_600L, 1_804_800L),
-                currentMinFreqKHz = 300_000L,
-                currentMaxFreqKHz = 1_804_800L,
-                hardwareMinFreqKHz = 300_000L,
-                hardwareMaxFreqKHz = 1_804_800L,
-            ),
-            CpuCluster(
-                policyId = 4,
-                name = "Prime (Policy 4)",
-                cpuIds = listOf(4, 5, 6, 7),
-                currentGovernor = "schedutil",
-                availableGovernors = listOf("schedutil", "powersave", "performance"),
-                availableFrequenciesKHz = listOf(710_400L, 1_420_800L, 2_188_800L, 2_841_600L),
-                currentMinFreqKHz = 710_400L,
-                currentMaxFreqKHz = 2_841_600L,
-                hardwareMinFreqKHz = 710_400L,
-                hardwareMaxFreqKHz = 2_841_600L,
-            ),
-        )
-        val cores = clusters.flatMap { c ->
-            c.cpuIds.map { id ->
-                CpuCore(
-                    cpuId = id,
-                    policyId = c.policyId,
-                    currentFreqKHz = c.currentMinFreqKHz,
-                    minFreqKHz = c.currentMinFreqKHz,
-                    maxFreqKHz = c.currentMaxFreqKHz,
-                    usagePercent = 15,
-                    isOnline = true,
-                )
-            }
-        }
-        return SystemCpuState(
-            overallUsagePercent = if (overallUsage > 0) overallUsage else 15,
-            thermal = thermal,
-            clusters = clusters,
-            cores = cores,
-            activeProfileId = activeProfileId,
-            isRootGranted = isRoot,
-            isFallbackData = true,
-            timestampMs = System.currentTimeMillis(),
-        )
     }
 
     companion object {

@@ -5,7 +5,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.cpu.manager.CpuManagerApp
 import com.cpu.manager.domain.model.AppSettings
-import com.cpu.manager.domain.model.ApplyReport
 import com.cpu.manager.domain.model.ClusterSetting
 import com.cpu.manager.domain.model.CpuProfile
 import com.cpu.manager.domain.model.SystemCpuState
@@ -28,7 +27,6 @@ data class CpuUiState(
     val systemState: SystemCpuState = SystemCpuState(),
     val profiles: List<CpuProfile> = emptyList(),
     val editingProfile: CpuProfile? = null,
-    val lastApplyReport: ApplyReport? = null,
     val driftedFields: List<String> = emptyList(),
     val isApplying: Boolean = false,
     val isLoadingInitial: Boolean = true,
@@ -88,7 +86,7 @@ class CpuViewModel(application: Application) : AndroidViewModel(application) {
         val activeId = profileRepository.getActiveProfileId()
         val state = hardwareRepository.readSystemState(activeId)
 
-        val profiles = if (!profilesInitialized && !state.isFallbackData && state.clusters.isNotEmpty()) {
+        val profiles = if (!profilesInitialized && state.clusters.isNotEmpty()) {
             profilesInitialized = true
             profileRepository.ensureInitialized(state.clusters)
         } else {
@@ -96,7 +94,7 @@ class CpuViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val activeProfile = profiles.firstOrNull { it.id == activeId }
-        val rawDrifts = if (!state.isFallbackData && state.isRootGranted && activeProfile != null) {
+        val rawDrifts = if (state.isRootGranted && activeProfile != null && state.clusters.isNotEmpty()) {
             driftDetector.detectDrifts(activeProfile, state.clusters)
         } else {
             emptyList()
@@ -129,6 +127,10 @@ class CpuViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun applyProfile(profile: CpuProfile) {
+        if (_uiState.value.systemState.clusters.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "CPU sysfs unavailable") }
+            return
+        }
         var started = false
         _uiState.update { current ->
             if (current.isApplying) {
@@ -172,6 +174,10 @@ class CpuViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startCreateProfile() {
         val clusters = _uiState.value.systemState.clusters
+        if (clusters.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "CPU sysfs unavailable") }
+            return
+        }
         val newProfile = CpuProfile(
             id = "custom_${UUID.randomUUID().toString().take(8)}",
             name = "Custom Profile",
@@ -195,10 +201,6 @@ class CpuViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissEdit() {
         _uiState.update { it.copy(editingProfile = null) }
-    }
-
-    fun dismissApplyReport() {
-        _uiState.update { it.copy(lastApplyReport = null) }
     }
 
     fun saveProfile(profile: CpuProfile) {
