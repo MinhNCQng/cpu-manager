@@ -1,9 +1,16 @@
 package com.cpu.manager.ui.screens
 
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.cpu.manager.domain.model.ChargingMonitorState
@@ -70,12 +78,30 @@ fun ChargingScreen(
     val samples = charging.samples
     val context = LocalContext.current
     val powerManager = remember { context.getSystemService(PowerManager::class.java) }
+    val notificationManager = remember { context.getSystemService(NotificationManager::class.java) }
     var batteryOptimizationIgnored by remember {
         mutableStateOf(powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: true)
+    }
+    var notificationsGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
+    var liveUpdatesAllowed by remember {
+        mutableStateOf(canPostPromotedNotifications(notificationManager))
+    }
+    var pendingStart by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        notificationsGranted = granted
+        // Monitoring still runs without notifications, but the live update needs the permission.
+        if (pendingStart) {
+            pendingStart = false
+            onToggleMonitoring(true)
+        }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         batteryOptimizationIgnored =
             powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+        notificationsGranted = hasNotificationPermission(context)
+        liveUpdatesAllowed = canPostPromotedNotifications(notificationManager)
     }
 
     Column(
@@ -160,17 +186,56 @@ fun ChargingScreen(
 
                 Spacer(Modifier.height(14.dp))
 
-                Button(onClick = { onToggleMonitoring(!charging.isMonitoring) }) {
+                Button(
+                    onClick = {
+                        when {
+                            charging.isMonitoring -> onToggleMonitoring(false)
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                !notificationsGranted -> {
+                                pendingStart = true
+                                notificationPermissionLauncher.launch(
+                                    Manifest.permission.POST_NOTIFICATIONS,
+                                )
+                            }
+                            else -> onToggleMonitoring(true)
+                        }
+                    },
+                ) {
                     Text(if (charging.isMonitoring) "Stop monitoring" else "Start monitoring")
                 }
 
                 if (charging.isMonitoring) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Sampling once per second. Keeps running with the screen off via a foreground service (notification shown); stop anytime.",
+                        text = "1s sampling · runs with screen off · live update in status bar",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (!notificationsGranted) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "Notifications are blocked, so the live update can't appear. Enable notifications for CPU Manager.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        FilledTonalButton(onClick = { openNotificationSettings(context) }) {
+                            Text("Enable notifications")
+                        }
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+                        !liveUpdatesAllowed
+                    ) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "Live updates are disabled for CPU Manager. Allow them so power stays visible in the status-bar chip and on the lock screen.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        FilledTonalButton(onClick = { openLiveUpdateSettings(context) }) {
+                            Text("Enable live updates")
+                        }
+                    }
                 }
 
                 charging.error?.let { message ->
@@ -185,7 +250,7 @@ fun ChargingScreen(
                 if (charging.isMonitoring && !batteryOptimizationIgnored) {
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "Battery optimization is enabled. Some systems (e.g. ColorOS/Realme) pause screen-off sampling unless CPU Manager is excluded.",
+                        text = "Battery optimization is on; screen-off sampling may pause.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.tertiary,
                     )
@@ -455,4 +520,39 @@ private fun formatDuration(durationMs: Long): String {
     val minutes = totalSeconds / 60L
     val seconds = totalSeconds % 60L
     return if (minutes > 0L) "${minutes}m ${seconds}s" else "${seconds}s"
+}
+
+private fun hasNotificationPermission(context: Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+
+private fun canPostPromotedNotifications(manager: NotificationManager?): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA ||
+        manager?.canPostPromotedNotifications() != false
+
+private fun openNotificationSettings(context: Context) {
+    runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+}
+
+private fun openLiveUpdateSettings(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+        openNotificationSettings(context)
+        return
+    }
+    runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }.onFailure { openNotificationSettings(context) }
 }
