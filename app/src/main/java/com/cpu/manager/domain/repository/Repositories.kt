@@ -3,6 +3,7 @@ package com.cpu.manager.domain.repository
 import com.cpu.manager.domain.model.AppRule
 import com.cpu.manager.domain.model.AppSettings
 import com.cpu.manager.domain.model.ApplyReport
+import com.cpu.manager.domain.model.ChargingReading
 import com.cpu.manager.domain.model.CpuCluster
 import com.cpu.manager.domain.model.CpuProfile
 import com.cpu.manager.domain.model.SystemCpuState
@@ -15,6 +16,10 @@ interface HardwareRepository {
         profile: CpuProfile,
         currentClusters: List<CpuCluster>,
     ): ApplyReport
+}
+
+interface ChargingRepository {
+    suspend fun readChargingReading(): ChargingReading?
 }
 
 interface ProfileRepository {

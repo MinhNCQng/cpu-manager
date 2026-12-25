@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import androidx.core.content.ContextCompat
+import com.cpu.manager.data.hardware.AndroidChargingRepository
 import com.cpu.manager.data.hardware.AndroidHardwareRepository
 import com.cpu.manager.data.hardware.SafeCpuApplier
 import com.cpu.manager.data.hardware.SysfsBatchReader
@@ -13,14 +14,17 @@ import com.cpu.manager.data.persistence.DataStoreSettingsRepository
 import com.cpu.manager.data.persistence.JsonAppRuleRepository
 import com.cpu.manager.data.persistence.JsonProfileRepository
 import com.cpu.manager.data.shell.LibsuShellExecutor
+import com.cpu.manager.domain.model.ChargingMonitorState
 import com.cpu.manager.domain.model.ForegroundAppState
 import com.cpu.manager.domain.repository.AppRuleRepository
+import com.cpu.manager.domain.repository.ChargingRepository
 import com.cpu.manager.domain.repository.HardwareRepository
 import com.cpu.manager.domain.repository.ProfileRepository
 import com.cpu.manager.domain.repository.SettingsRepository
 import com.cpu.manager.domain.usecase.ApplyProfileUseCase
 import com.cpu.manager.domain.usecase.ResolveEffectiveProfileUseCase
 import com.cpu.manager.domain.usecase.ValidateProfileUseCase
+import com.cpu.manager.service.ChargingMonitorService
 import com.cpu.manager.service.PerAppMonitorService
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +50,10 @@ class AppContainer(application: Application) {
         ),
         applier = SafeCpuApplier(shellExecutor),
     )
+    val chargingRepository: ChargingRepository = AndroidChargingRepository(
+        shell = shellExecutor,
+        context = application,
+    )
     val profileRepository: ProfileRepository = JsonProfileRepository(application.filesDir)
     val appRuleRepository: AppRuleRepository = JsonAppRuleRepository(application.filesDir)
     val settingsRepository: SettingsRepository = DataStoreSettingsRepository(application)
@@ -57,6 +65,7 @@ class AppContainer(application: Application) {
         validateProfileUseCase = validateProfileUseCase,
     )
     val foregroundState = MutableStateFlow(ForegroundAppState())
+    val chargingState = MutableStateFlow(ChargingMonitorState())
 
     fun startPerAppMonitor() {
         runCatching {
@@ -72,6 +81,24 @@ class AppContainer(application: Application) {
             appContext.startService(
                 Intent(appContext, PerAppMonitorService::class.java)
                     .setAction(PerAppMonitorService.ACTION_STOP),
+            )
+        }
+    }
+
+    fun startChargingMonitor() {
+        runCatching {
+            ContextCompat.startForegroundService(
+                appContext,
+                Intent(appContext, ChargingMonitorService::class.java),
+            )
+        }
+    }
+
+    fun stopChargingMonitor() {
+        runCatching {
+            appContext.startService(
+                Intent(appContext, ChargingMonitorService::class.java)
+                    .setAction(ChargingMonitorService.ACTION_STOP),
             )
         }
     }

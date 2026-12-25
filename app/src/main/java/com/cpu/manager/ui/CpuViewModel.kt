@@ -8,6 +8,7 @@ import com.cpu.manager.CpuManagerApp
 import com.cpu.manager.data.foreground.UsageAccess
 import com.cpu.manager.domain.model.AppRule
 import com.cpu.manager.domain.model.AppSettings
+import com.cpu.manager.domain.model.ChargingMonitorState
 import com.cpu.manager.domain.model.ClusterSetting
 import com.cpu.manager.domain.model.CpuProfile
 import com.cpu.manager.domain.model.SystemCpuState
@@ -46,6 +47,7 @@ data class CpuUiState(
     val usageAccessGranted: Boolean = false,
     val foregroundPackage: String? = null,
     val monitoringActive: Boolean = false,
+    val charging: ChargingMonitorState = ChargingMonitorState(),
 )
 
 class CpuViewModel(application: Application) : AndroidViewModel(application) {
@@ -92,6 +94,11 @@ class CpuViewModel(application: Application) : AndroidViewModel(application) {
                         monitoringActive = fs.monitoringActive,
                     )
                 }
+            }
+        }
+        viewModelScope.launch {
+            container.chargingState.collect { charging ->
+                _uiState.update { it.copy(charging = charging) }
             }
         }
         loadLaunchableApps()
@@ -200,6 +207,18 @@ class CpuViewModel(application: Application) : AndroidViewModel(application) {
                 driftedFields = confirmedDrifts,
                 isLoadingInitial = false,
             )
+        }
+    }
+
+    /**
+     * Opt-in charging power monitoring. Backed by [com.cpu.manager.service.ChargingMonitorService]
+     * so sampling keeps running with the screen off until the user stops it.
+     */
+    fun setChargingMonitoring(active: Boolean) {
+        if (active) {
+            container.startChargingMonitor()
+        } else {
+            container.stopChargingMonitor()
         }
     }
 

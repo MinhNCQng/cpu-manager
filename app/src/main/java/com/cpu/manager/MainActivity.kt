@@ -7,11 +7,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -33,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cpu.manager.ui.CpuViewModel
 import com.cpu.manager.ui.screens.AppsScreen
+import com.cpu.manager.ui.screens.ChargingScreen
 import com.cpu.manager.ui.screens.DashboardScreen
 import com.cpu.manager.ui.screens.EditProfileDialog
 import com.cpu.manager.ui.screens.ProfilesScreen
@@ -52,7 +55,8 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class NavTab(val label: String, val icon: ImageVector) {
-    DASHBOARD("Dashboard", Icons.Default.Dashboard),
+    DASHBOARD("Home", Icons.Default.Dashboard),
+    CHARGING("Charging", Icons.Default.BatteryChargingFull),
     APPS("Apps", Icons.Default.Apps),
     PROFILES("Profiles", Icons.Default.Tune),
     SETTINGS("Settings", Icons.Default.Settings),
@@ -98,7 +102,14 @@ private fun CpuManagerRoot(
                         selected = selectedTab == index,
                         onClick = { selectedTab = index },
                         icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) },
+                        label = {
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        },
                     )
                 }
             }
@@ -110,6 +121,11 @@ private fun CpuManagerRoot(
                 uiState = uiState,
                 onSelectProfile = viewModel::applyProfile,
                 onRecheckRoot = viewModel::recheckRoot,
+                modifier = contentModifier,
+            )
+            NavTab.CHARGING -> ChargingScreen(
+                charging = uiState.charging,
+                onToggleMonitoring = viewModel::setChargingMonitoring,
                 modifier = contentModifier,
             )
             NavTab.APPS -> AppsScreen(

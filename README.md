@@ -11,6 +11,7 @@ A modern, offline-only Android CPU frequency, governor, and thermal manager buil
   - Handles `scaling_min_freq` / `scaling_max_freq` write ordering safely to avoid kernel `EINVAL` rejections.
   - Executes writes independently and reports failed writes from shell exit codes.
 - **Lifecycle-Aware Polling:** Automatically pauses hardware polling when the app moves to the background.
+- **On-Demand Charging Power Monitor:** Opt-in real-time chart of battery charging power (W) with voltage, current, and battery percentage; reads `/sys/class/power_supply` in a single shell call with a `BatteryManager` fallback. Runs via a foreground service (notification + partial wake lock) so sampling continues with the screen off until stopped; prompts to disable battery optimization for OEMs that proxy/release background wake locks (e.g. ColorOS/Realme).
 - **Apply on Boot with Boot-Loop Safety Guard:** Uses `WorkManager` with configurable delay and an in-progress guard that auto-disables Apply on Boot if a previous boot apply was interrupted.
 
 ## Build & Test
