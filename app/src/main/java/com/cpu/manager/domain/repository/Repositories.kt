@@ -1,5 +1,6 @@
 package com.cpu.manager.domain.repository
 
+import com.cpu.manager.domain.model.AppRule
 import com.cpu.manager.domain.model.AppSettings
 import com.cpu.manager.domain.model.ApplyReport
 import com.cpu.manager.domain.model.CpuCluster
@@ -26,6 +27,14 @@ interface ProfileRepository {
     suspend fun setActiveProfileId(id: String?)
 }
 
+interface AppRuleRepository {
+    suspend fun getRules(): List<AppRule>
+    suspend fun getRule(packageName: String): AppRule?
+    suspend fun saveRule(rule: AppRule): Boolean
+    suspend fun deleteRule(packageName: String): Boolean
+    suspend fun deleteRulesForProfile(profileId: String): Boolean
+}
+
 interface SettingsRepository {
     val settings: Flow<AppSettings>
     suspend fun setPollingIntervalMs(intervalMs: Long)
@@ -34,4 +43,7 @@ interface SettingsRepository {
     suspend fun markBootApplyInProgress(inProgress: Boolean)
     suspend fun isBootApplyInProgress(): Boolean
     suspend fun markBootCrashDetected(detected: Boolean)
+    suspend fun setPerAppProfilesEnabled(enabled: Boolean)
+    suspend fun setAppMonitorIntervalMs(intervalMs: Long)
+    suspend fun setScreenOffProfileId(id: String?)
 }

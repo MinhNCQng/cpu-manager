@@ -19,7 +19,7 @@ A modern, offline-only Android CPU frequency, governor, and thermal manager buil
 ```
 
 ## CI/CD (GitHub Actions)
-Every push to `main` runs unit tests, builds a minified release APK, and publishes a GitHub Release (`v2.0.<run_number>`) with the APK and `SHA256SUMS.txt`.
+Every push to `main` runs unit tests, builds a minified release APK, and publishes a GitHub Release with the APK and `SHA256SUMS.txt`. Release versions derive from the base version in `app/build.gradle.kts` plus the workflow run number (e.g. `v2.2.4.<run_number>`).
 
 To sign releases with your own keystore, add these repository secrets:
 - `RELEASE_KEYSTORE_BASE64`

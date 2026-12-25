@@ -1,9 +1,12 @@
 package com.cpu.manager.ui
 
 import android.app.Application
+import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.cpu.manager.CpuManagerApp
+import com.cpu.manager.data.foreground.UsageAccess
+import com.cpu.manager.domain.model.AppRule
 import com.cpu.manager.domain.model.AppSettings
 import com.cpu.manager.domain.model.ClusterSetting
 import com.cpu.manager.domain.model.CpuProfile
@@ -17,11 +20,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.UUID
+
+data class AppListItem(
+    val packageName: String,
+    val label: String,
+)
 
 data class CpuUiState(
     val systemState: SystemCpuState = SystemCpuState(),
@@ -31,15 +41,22 @@ data class CpuUiState(
     val isApplying: Boolean = false,
     val isLoadingInitial: Boolean = true,
     val snackbarMessage: String? = null,
+    val appRules: List<AppRule> = emptyList(),
+    val launchableApps: List<AppListItem> = emptyList(),
+    val usageAccessGranted: Boolean = false,
+    val foregroundPackage: String? = null,
+    val monitoringActive: Boolean = false,
 )
 
 class CpuViewModel(application: Application) : AndroidViewModel(application) {
     private val container = (application as CpuManagerApp).container
     private val hardwareRepository = container.hardwareRepository
     private val profileRepository = container.profileRepository
+    private val appRuleRepository = container.appRuleRepository
     private val settingsRepository = container.settingsRepository
     private val applyProfileUseCase = container.applyProfileUseCase
     private val validateProfileUseCase = container.validateProfileUseCase
+    private val resolveEffectiveProfileUseCase = container.resolveEffectiveProfileUseCase
     private val driftDetector = DetectProfileDriftUseCase()
 
     private val _uiState = MutableStateFlow(CpuUiState())
@@ -53,8 +70,57 @@ class CpuViewModel(application: Application) : AndroidViewModel(application) {
 
     private var monitorJob: Job? = null
     private var profilesInitialized = false
+    private var rulesLoaded = false
     private var hasBackgroundedOnce = false
     private var consecutiveDriftTicks = 0
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            // Restart the foreground service if the process was force-stopped while per-app
+            // profiles were enabled (START_STICKY covers system kills, not force-stop).
+            runCatching {
+                if (settingsRepository.settings.first().perAppProfilesEnabled) {
+                    container.startPerAppMonitor()
+                }
+            }
+        }
+        viewModelScope.launch {
+            container.foregroundState.collect { fs ->
+                _uiState.update {
+                    it.copy(
+                        foregroundPackage = fs.packageName,
+                        monitoringActive = fs.monitoringActive,
+                    )
+                }
+            }
+        }
+        loadLaunchableApps()
+        refreshUsageAccess()
+    }
+
+    private fun loadLaunchableApps() {
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val apps = runCatching {
+                val pm = app.packageManager
+                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                pm.queryIntentActivities(intent, 0)
+                    .mapNotNull { ri ->
+                        val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
+                        if (pkg == app.packageName) return@mapNotNull null
+                        val label = runCatching { ri.loadLabel(pm).toString() }.getOrNull()
+                        AppListItem(pkg, label?.ifBlank { pkg } ?: pkg)
+                    }
+                    .distinctBy { it.packageName }
+                    .sortedBy { it.label.lowercase() }
+            }.getOrDefault(emptyList())
+            _uiState.update { it.copy(launchableApps = apps) }
+        }
+    }
+
+    fun refreshUsageAccess() {
+        _uiState.update { it.copy(usageAccessGranted = UsageAccess.isGranted(getApplication())) }
+    }
 
     fun setMonitoringActive(active: Boolean) {
         if (active) {
@@ -84,18 +150,37 @@ class CpuViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun refreshOnce() {
         val activeId = profileRepository.getActiveProfileId()
-        val state = hardwareRepository.readSystemState(activeId)
-
-        val profiles = if (!profilesInitialized && state.clusters.isNotEmpty()) {
+        val profiles = if (!profilesInitialized && _uiState.value.systemState.clusters.isNotEmpty()) {
             profilesInitialized = true
-            profileRepository.ensureInitialized(state.clusters)
+            profileRepository.ensureInitialized(_uiState.value.systemState.clusters)
         } else {
             _uiState.value.profiles.ifEmpty { profileRepository.getProfiles() }
         }
+        val rules = if (!rulesLoaded) {
+            rulesLoaded = true
+            appRuleRepository.getRules()
+        } else {
+            _uiState.value.appRules
+        }
 
-        val activeProfile = profiles.firstOrNull { it.id == activeId }
-        val rawDrifts = if (state.isRootGranted && activeProfile != null && state.clusters.isNotEmpty()) {
-            driftDetector.detectDrifts(activeProfile, state.clusters)
+        val settingsNow = settings.value
+        val foregroundPkg = container.foregroundState.value.packageName
+        val effective = resolveEffectiveProfileUseCase.resolve(
+            foregroundPackage = foregroundPkg,
+            rules = rules,
+            profiles = profiles,
+            globalActiveProfileId = activeId,
+            perAppEnabled = settingsNow.perAppProfilesEnabled,
+        )
+        val effectiveProfile = effective?.profile
+        val state = hardwareRepository.readSystemState(effectiveProfile?.id)
+
+        val rawDrifts = if (
+            state.isRootGranted &&
+            effectiveProfile != null &&
+            state.clusters.isNotEmpty()
+        ) {
+            driftDetector.detectDrifts(effectiveProfile, state.clusters)
         } else {
             emptyList()
         }
@@ -111,6 +196,7 @@ class CpuViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 systemState = state,
                 profiles = profiles,
+                appRules = rules,
                 driftedFields = confirmedDrifts,
                 isLoadingInitial = false,
             )
@@ -172,6 +258,54 @@ class CpuViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setPerAppProfilesEnabled(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            settingsRepository.setPerAppProfilesEnabled(enabled)
+            if (enabled) {
+                container.startPerAppMonitor()
+            } else {
+                container.stopPerAppMonitor()
+            }
+        }
+    }
+
+    fun assignAppProfile(packageName: String, label: String, profileId: String?) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val profile = profileId?.let { id -> _uiState.value.profiles.firstOrNull { it.id == id } }
+            val cleanProfileId = profile?.id
+            val saved = if (cleanProfileId == null) {
+                appRuleRepository.deleteRule(packageName)
+                true
+            } else {
+                appRuleRepository.saveRule(
+                    AppRule(
+                        packageName = packageName,
+                        label = label,
+                        profileId = cleanProfileId,
+                    ),
+                )
+            }
+            val rules = appRuleRepository.getRules()
+            val message = when {
+                !saved -> "Failed to save app rule"
+                cleanProfileId != null -> "Assigned '$label' to ${profile?.name ?: cleanProfileId}"
+                else -> "Cleared app rule for $label"
+            }
+            _uiState.update {
+                it.copy(
+                    appRules = rules,
+                    snackbarMessage = message,
+                )
+            }
+        }
+    }
+
+    fun setScreenOffProfileId(profileId: String?) {
+        viewModelScope.launch(Dispatchers.IO) {
+            settingsRepository.setScreenOffProfileId(profileId)
+        }
+    }
+
     fun startCreateProfile() {
         val clusters = _uiState.value.systemState.clusters
         if (clusters.isEmpty()) {
@@ -205,7 +339,8 @@ class CpuViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveProfile(profile: CpuProfile) {
         viewModelScope.launch(Dispatchers.IO) {
-            val sanitized = validateProfileUseCase.sanitize(profile, _uiState.value.systemState.clusters)
+            val state = _uiState.value.systemState
+            val sanitized = validateProfileUseCase.sanitize(profile, state.clusters)
             val ok = profileRepository.saveProfile(sanitized)
             val updatedList = profileRepository.getProfiles()
             _uiState.update {
@@ -221,13 +356,21 @@ class CpuViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteProfile(id: String) {
         viewModelScope.launch(Dispatchers.IO) {
             val deleted = profileRepository.deleteProfile(id)
-            if (deleted && profileRepository.getActiveProfileId() == id) {
-                profileRepository.setActiveProfileId(CpuProfile.DEFAULT_PROFILE_ID)
+            if (deleted) {
+                appRuleRepository.deleteRulesForProfile(id)
+                if (profileRepository.getActiveProfileId() == id) {
+                    profileRepository.setActiveProfileId(CpuProfile.DEFAULT_PROFILE_ID)
+                }
+                if (settings.value.screenOffProfileId == id) {
+                    settingsRepository.setScreenOffProfileId(null)
+                }
             }
             val updatedList = profileRepository.getProfiles()
+            val updatedRules = appRuleRepository.getRules()
             _uiState.update {
                 it.copy(
                     profiles = updatedList,
+                    appRules = updatedRules,
                     snackbarMessage = if (deleted) "Profile deleted" else "Cannot delete default profile",
                 )
             }

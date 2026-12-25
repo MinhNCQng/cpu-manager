@@ -46,8 +46,18 @@ jobs:
       - name: Compute Version
         id: version
         run: |
-          VERSION_CODE="${{ github.run_number }}"
-          VERSION_NAME="2.0.${{ github.run_number }}"
+          # Base version lives in app/build.gradle.kts defaultConfig; each CI run appends
+          # the workflow run number so release versions stay unique and upgradeable.
+          BASE_CODE=$(sed -nE 's/.*\?:[[:space:]]*([0-9]+)[[:space:]]*\)?[[:space:]]*$/\1/p' app/build.gradle.kts | head -n1)
+          BASE_NAME=$(sed -nE 's/.*\?:[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -n1)
+          if [ -z "$BASE_CODE" ] || [ -z "$BASE_NAME" ]; then
+            echo "Failed to parse base version from app/build.gradle.kts" >&2
+            exit 1
+          fi
+          RUN_NUMBER="${{ github.run_number }}"
+          VERSION_CODE=$((BASE_CODE + RUN_NUMBER))
+          VERSION_NAME="${BASE_NAME}.${RUN_NUMBER}"
+          echo "Base: code=$BASE_CODE name=$BASE_NAME, run=$RUN_NUMBER"
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "tag=v$VERSION_NAME" >> "$GITHUB_OUTPUT"

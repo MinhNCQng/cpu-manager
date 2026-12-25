@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
@@ -31,6 +32,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cpu.manager.ui.CpuViewModel
+import com.cpu.manager.ui.screens.AppsScreen
 import com.cpu.manager.ui.screens.DashboardScreen
 import com.cpu.manager.ui.screens.EditProfileDialog
 import com.cpu.manager.ui.screens.ProfilesScreen
@@ -51,6 +53,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class NavTab(val label: String, val icon: ImageVector) {
     DASHBOARD("Dashboard", Icons.Default.Dashboard),
+    APPS("Apps", Icons.Default.Apps),
     PROFILES("Profiles", Icons.Default.Tune),
     SETTINGS("Settings", Icons.Default.Settings),
 }
@@ -109,6 +112,14 @@ private fun CpuManagerRoot(
                 onRecheckRoot = viewModel::recheckRoot,
                 modifier = contentModifier,
             )
+            NavTab.APPS -> AppsScreen(
+                uiState = uiState,
+                settings = settings,
+                onTogglePerApp = viewModel::setPerAppProfilesEnabled,
+                onRefreshUsageAccess = viewModel::refreshUsageAccess,
+                onAssignProfile = viewModel::assignAppProfile,
+                modifier = contentModifier,
+            )
             NavTab.PROFILES -> ProfilesScreen(
                 uiState = uiState,
                 onApplyProfile = viewModel::applyProfile,
@@ -119,10 +130,12 @@ private fun CpuManagerRoot(
             )
             NavTab.SETTINGS -> SettingsScreen(
                 settings = settings,
+                profiles = uiState.profiles,
                 isRootGranted = uiState.systemState.isRootGranted,
                 onPollingIntervalChange = viewModel::setPollingIntervalMs,
                 onApplyOnBootChange = viewModel::setApplyOnBoot,
                 onBootDelayChange = viewModel::setBootDelaySeconds,
+                onScreenOffProfileChange = viewModel::setScreenOffProfileId,
                 onRecheckRoot = viewModel::recheckRoot,
                 modifier = contentModifier,
             )

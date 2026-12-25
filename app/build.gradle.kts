@@ -12,8 +12,8 @@ android {
         applicationId = "com.cpu.manager"
         minSdk = 26
         targetSdk = 36
-        versionCode = (System.getenv("VERSION_CODE")?.toIntOrNull()) ?: 1
-        versionName = System.getenv("VERSION_NAME") ?: "2.0.0"
+        versionCode = (System.getenv("VERSION_CODE")?.toIntOrNull()) ?: 15
+        versionName = System.getenv("VERSION_NAME") ?: "2.2.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

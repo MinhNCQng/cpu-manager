@@ -27,6 +27,9 @@ class BootCompletedReceiver : BroadcastReceiver() {
             try {
                 val settingsRepo = app.container.settingsRepository
                 val settings = settingsRepo.settings.first()
+                if (settings.perAppProfilesEnabled) {
+                    app.container.startPerAppMonitor()
+                }
                 if (!settings.applyOnBoot) return@launch
 
                 // Boot-loop safety guard: if a previous boot-apply never finished cleanly,

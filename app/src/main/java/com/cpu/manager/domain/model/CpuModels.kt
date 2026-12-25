@@ -71,9 +71,30 @@ data class ApplyReport(
     val hasAnySuccess: Boolean get() = appliedCount > 0
 }
 
+@Serializable
+data class AppRule(
+    val packageName: String,
+    val label: String = "",
+    val profileId: String,
+    val updatedAtMs: Long = System.currentTimeMillis(),
+)
+
+data class EffectiveProfile(
+    val profile: CpuProfile,
+    val appPackage: String? = null,
+)
+
+data class ForegroundAppState(
+    val packageName: String? = null,
+    val monitoringActive: Boolean = false,
+)
+
 data class AppSettings(
     val pollingIntervalMs: Long = 1500L,
     val applyOnBoot: Boolean = false,
     val bootDelaySeconds: Int = 30,
     val bootCrashDetected: Boolean = false,
+    val perAppProfilesEnabled: Boolean = false,
+    val appMonitorIntervalMs: Long = 1000L,
+    val screenOffProfileId: String? = null,
 )

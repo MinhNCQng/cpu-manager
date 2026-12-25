@@ -1,24 +1,33 @@
 package com.cpu.manager
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import androidx.core.content.ContextCompat
 import com.cpu.manager.data.hardware.AndroidHardwareRepository
 import com.cpu.manager.data.hardware.SafeCpuApplier
 import com.cpu.manager.data.hardware.SysfsBatchReader
 import com.cpu.manager.data.persistence.DataStoreSettingsRepository
+import com.cpu.manager.data.persistence.JsonAppRuleRepository
 import com.cpu.manager.data.persistence.JsonProfileRepository
 import com.cpu.manager.data.shell.LibsuShellExecutor
+import com.cpu.manager.domain.model.ForegroundAppState
+import com.cpu.manager.domain.repository.AppRuleRepository
 import com.cpu.manager.domain.repository.HardwareRepository
 import com.cpu.manager.domain.repository.ProfileRepository
 import com.cpu.manager.domain.repository.SettingsRepository
 import com.cpu.manager.domain.usecase.ApplyProfileUseCase
+import com.cpu.manager.domain.usecase.ResolveEffectiveProfileUseCase
 import com.cpu.manager.domain.usecase.ValidateProfileUseCase
+import com.cpu.manager.service.PerAppMonitorService
 import com.topjohnwu.superuser.Shell
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class AppContainer(application: Application) {
-    private val shellExecutor = LibsuShellExecutor()
+    private val appContext: Context = application
+    internal val shellExecutor = LibsuShellExecutor()
 
     private val batteryTempFallback: () -> Float? = {
         runCatching {
@@ -38,13 +47,34 @@ class AppContainer(application: Application) {
         applier = SafeCpuApplier(shellExecutor),
     )
     val profileRepository: ProfileRepository = JsonProfileRepository(application.filesDir)
+    val appRuleRepository: AppRuleRepository = JsonAppRuleRepository(application.filesDir)
     val settingsRepository: SettingsRepository = DataStoreSettingsRepository(application)
     val validateProfileUseCase = ValidateProfileUseCase()
+    val resolveEffectiveProfileUseCase = ResolveEffectiveProfileUseCase()
     val applyProfileUseCase = ApplyProfileUseCase(
         hardwareRepository = hardwareRepository,
         profileRepository = profileRepository,
         validateProfileUseCase = validateProfileUseCase,
     )
+    val foregroundState = MutableStateFlow(ForegroundAppState())
+
+    fun startPerAppMonitor() {
+        runCatching {
+            ContextCompat.startForegroundService(
+                appContext,
+                Intent(appContext, PerAppMonitorService::class.java),
+            )
+        }
+    }
+
+    fun stopPerAppMonitor() {
+        runCatching {
+            appContext.startService(
+                Intent(appContext, PerAppMonitorService::class.java)
+                    .setAction(PerAppMonitorService.ACTION_STOP),
+            )
+        }
+    }
 }
 
 class CpuManagerApp : Application() {
