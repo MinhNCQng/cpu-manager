@@ -184,6 +184,20 @@ fun ChargingScreen(
                     )
                 }
 
+                latest?.cellVoltagesVolts?.takeIf { it.size == 2 }?.let { cells ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = String.format(
+                            Locale.US,
+                            "2 cells · %.2f V + %.2f V",
+                            cells[0],
+                            cells[1],
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
                 Spacer(Modifier.height(14.dp))
 
                 Button(

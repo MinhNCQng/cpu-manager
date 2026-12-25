@@ -144,4 +144,84 @@ class ChargingSysfsParserTest {
         assertNull(reading.powerWatts)
         assertEquals(4.0f, reading.voltageVolts!!, 0.001f)
     }
+
+    @Test
+    fun `dual-cell Oplus reports pack voltage and power from both bcc cells`() {
+        val lines = listOf(
+            "OP:aging_ffc_data=0,2,0,0,550,4525,4480,4495,4470",
+            "OP:bcc_parms=11648,11616,-1558,2793,2811,-1558,4527,335,-1880,0,0,4523,0,0,1400,1,0,0,0",
+            "PS:battery:type=Battery",
+            "PS:battery:status=Charging",
+            "PS:battery:voltage_now=4524000",
+            "PS:battery:current_now=-1880",
+            "PS:battery:power_now=0",
+            "PS:battery:capacity=89",
+        )
+
+        val reading = ChargingSysfsParser.parse(lines)
+
+        requireNotNull(reading)
+        assertEquals(9.05f, reading.voltageVolts!!, 0.001f)
+        assertEquals(1.88f, reading.currentAmps!!, 0.001f)
+        assertEquals(17.014f, reading.powerWatts!!, 0.01f)
+        assertEquals(listOf(4.527f, 4.523f), reading.cellVoltagesVolts)
+        assertEquals(89, reading.batteryPercent)
+    }
+
+    @Test
+    fun `dual-cell Oplus doubles single-cell voltage when bcc cells are missing`() {
+        val lines = listOf(
+            "OP:aging_ffc_data=0,2,0,0,550,4525,4480,4495,4470",
+            "PS:battery:type=Battery",
+            "PS:battery:status=Charging",
+            "PS:battery:voltage_now=4524000",
+            "PS:battery:current_now=-1880",
+        )
+
+        val reading = ChargingSysfsParser.parse(lines)
+
+        requireNotNull(reading)
+        assertEquals(9.048f, reading.voltageVolts!!, 0.001f)
+        assertEquals(1.88f, reading.currentAmps!!, 0.001f)
+        assertEquals(17.01f, reading.powerWatts!!, 0.01f)
+        assertEquals(emptyList<Float>(), reading.cellVoltagesVolts)
+    }
+
+    @Test
+    fun `dual-cell Oplus falls back to bcc current when current_now is missing`() {
+        val lines = listOf(
+            "OP:aging_ffc_data=0,2,0,0,550,4525,4480,4495,4470",
+            "OP:bcc_parms=11648,11616,-1558,2793,2811,-1558,4317,333,242,0,0,4322,0,0,0,0,0,0,0",
+            "PS:battery:type=Battery",
+            "PS:battery:status=Discharging",
+            "PS:battery:voltage_now=4318000",
+        )
+
+        val reading = ChargingSysfsParser.parse(lines)
+
+        requireNotNull(reading)
+        assertEquals(8.639f, reading.voltageVolts!!, 0.001f)
+        assertEquals(-0.242f, reading.currentAmps!!, 0.001f)
+        assertEquals(-2.09f, reading.powerWatts!!, 0.01f)
+    }
+
+    @Test
+    fun `single-cell Oplus is not doubled`() {
+        val lines = listOf(
+            "OP:aging_ffc_data=0,1,0,0,550,4525,4480,4495,4470",
+            "OP:bcc_parms=11648,11616,-1558,2793,2811,-1558,4320,333,120,0,0,0,0,0,0,0,0,0,0",
+            "PS:battery:type=Battery",
+            "PS:battery:status=Discharging",
+            "PS:battery:voltage_now=4318000",
+            "PS:battery:current_now=273",
+        )
+
+        val reading = ChargingSysfsParser.parse(lines)
+
+        requireNotNull(reading)
+        assertEquals(4.318f, reading.voltageVolts!!, 0.001f)
+        assertEquals(-0.273f, reading.currentAmps!!, 0.001f)
+        assertEquals(-1.178f, reading.powerWatts!!, 0.01f)
+        assertEquals(emptyList<Float>(), reading.cellVoltagesVolts)
+    }
 }

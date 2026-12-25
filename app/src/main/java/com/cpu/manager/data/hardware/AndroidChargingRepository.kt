@@ -91,6 +91,8 @@ class AndroidChargingRepository(
               r1 "${'$'}d/power_now"; echo "PS:${'$'}n:power_now=${'$'}v"
               r1 "${'$'}d/capacity"; echo "PS:${'$'}n:capacity=${'$'}v"
             done
+            r1 /sys/class/oplus_chg/battery/bcc_parms; echo "OP:bcc_parms=${'$'}v"
+            r1 /sys/class/oplus_chg/battery/aging_ffc_data; echo "OP:aging_ffc_data=${'$'}v"
         """.trimIndent()
     }
 }

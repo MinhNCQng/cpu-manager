@@ -11,11 +11,32 @@ import kotlin.math.abs
 object ChargingSysfsParser {
 
     private const val PREFIX = "PS:"
+    private const val OPLUS_PREFIX = "OP:"
+
+    private const val BCC_PARMS_KEY = "bcc_parms"
+    private const val AGING_FFC_KEY = "aging_ffc_data"
+    private const val BCC_VOLTAGE_0_INDEX = 6
+    private const val BCC_CURRENT_INDEX = 8
+    private const val BCC_VOLTAGE_1_INDEX = 11
+    private const val CELL_VOLTAGE_MIN_MV = 2_500L
+    private const val CELL_VOLTAGE_MAX_MV = 5_200L
+
+    /** A standard sysfs voltage above this is already a series pack, not one cell. */
+    private const val PACK_VOLTAGE_MIN_VOLTS = 6f
 
     fun parse(lines: List<String>): ChargingReading? {
         val nodes = linkedMapOf<String, MutableMap<String, String>>()
+        val oplus = mutableMapOf<String, String>()
         for (rawLine in lines) {
             val line = rawLine.trim()
+            if (line.startsWith(OPLUS_PREFIX)) {
+                val eq = line.indexOf('=', OPLUS_PREFIX.length)
+                if (eq <= OPLUS_PREFIX.length) continue
+                val key = line.substring(OPLUS_PREFIX.length, eq)
+                val value = line.substring(eq + 1).trim()
+                if (value.isNotEmpty()) oplus[key] = value
+                continue
+            }
             if (!line.startsWith(PREFIX)) continue
             val nameEnd = line.indexOf(':', PREFIX.length)
             if (nameEnd <= PREFIX.length) continue
@@ -52,12 +73,53 @@ object ChargingSysfsParser {
         val status = block["status"]?.takeIf { it.isNotBlank() }
         val batteryPercent = block["capacity"]?.toIntOrNull()?.takeIf { it in 0..100 }
 
-        val voltageVolts = voltageToVolts(block["voltage_now"]?.toLongOrNull())
+        val singleCellVolts = voltageToVolts(block["voltage_now"]?.toLongOrNull())
+        val bccParms = parseCsvLongs(oplus[BCC_PARMS_KEY])
+        val cellCount = detectCellCount(oplus[AGING_FFC_KEY], bccParms)
 
-        val currentAmps = normalizeCurrentSign(
+        val voltageVolts: Float?
+        val cellVoltagesVolts: List<Float>
+        if (cellCount == 2) {
+            val cell0Mv = bccParms?.getOrNull(BCC_VOLTAGE_0_INDEX)
+                ?.takeIf { it in CELL_VOLTAGE_MIN_MV..CELL_VOLTAGE_MAX_MV }
+            val cell1Mv = bccParms?.getOrNull(BCC_VOLTAGE_1_INDEX)
+                ?.takeIf { it in CELL_VOLTAGE_MIN_MV..CELL_VOLTAGE_MAX_MV }
+            when {
+                cell0Mv != null && cell1Mv != null -> {
+                    voltageVolts = (cell0Mv + cell1Mv) / 1_000f
+                    cellVoltagesVolts = listOf(cell0Mv / 1_000f, cell1Mv / 1_000f)
+                }
+                cell0Mv != null -> {
+                    voltageVolts = cell0Mv * 2 / 1_000f
+                    cellVoltagesVolts = emptyList()
+                }
+                singleCellVolts != null && singleCellVolts >= PACK_VOLTAGE_MIN_VOLTS -> {
+                    voltageVolts = singleCellVolts
+                    cellVoltagesVolts = emptyList()
+                }
+                singleCellVolts != null -> {
+                    voltageVolts = singleCellVolts * 2f
+                    cellVoltagesVolts = emptyList()
+                }
+                else -> {
+                    voltageVolts = null
+                    cellVoltagesVolts = emptyList()
+                }
+            }
+        } else {
+            voltageVolts = singleCellVolts
+            cellVoltagesVolts = emptyList()
+        }
+
+        val standardCurrentAmps = normalizeCurrentSign(
             currentToAmps(block["current_now"]?.toLongOrNull()),
             status,
         )
+        val bccCurrentAmps = normalizeCurrentSign(
+            bccParms?.getOrNull(BCC_CURRENT_INDEX)?.takeIf { it != 0L }?.let { it / 1_000f },
+            status,
+        )
+        val currentAmps = standardCurrentAmps ?: bccCurrentAmps
 
         val computedPower = if (voltageVolts != null && currentAmps != null) {
             voltageVolts * currentAmps
@@ -78,7 +140,35 @@ object ChargingSysfsParser {
             batteryPercent = batteryPercent,
             status = status,
             source = "sysfs:$name",
+            cellVoltagesVolts = cellVoltagesVolts,
         )
+    }
+
+    private fun parseCsvLongs(raw: String?): List<Long>? {
+        if (raw.isNullOrBlank()) return null
+        val tokens = raw.split(',')
+        val values = ArrayList<Long>(tokens.size)
+        for (token in tokens) {
+            values += token.trim().toLongOrNull() ?: return null
+        }
+        return values
+    }
+
+    private fun detectCellCount(agingFfcData: String?, bccParms: List<Long>?): Int {
+        agingFfcData?.split(',')?.getOrNull(1)?.trim()?.toIntOrNull()
+            ?.takeIf { it == 1 || it == 2 }
+            ?.let { return it }
+        if (bccParms != null) {
+            val cell0 = bccParms.getOrNull(BCC_VOLTAGE_0_INDEX)
+            val cell1 = bccParms.getOrNull(BCC_VOLTAGE_1_INDEX)
+            if (cell0 != null && cell1 != null &&
+                cell0 in CELL_VOLTAGE_MIN_MV..CELL_VOLTAGE_MAX_MV &&
+                cell1 in CELL_VOLTAGE_MIN_MV..CELL_VOLTAGE_MAX_MV
+            ) {
+                return 2
+            }
+        }
+        return 1
     }
 
     /**
