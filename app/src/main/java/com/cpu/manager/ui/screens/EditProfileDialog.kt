@@ -27,8 +27,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.cpu.manager.R
 import com.cpu.manager.domain.model.ClusterSetting
 import com.cpu.manager.domain.model.CpuCluster
 import com.cpu.manager.domain.model.CpuProfile
@@ -66,7 +68,13 @@ fun EditProfileDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (profile.isDefault) "Edit Default Profile" else "Configure Profile") },
+        title = {
+            Text(
+                stringResource(
+                    if (profile.isDefault) R.string.edit_default_profile else R.string.configure_profile,
+                ),
+            )
+        },
         text = {
             Column(
                 modifier = Modifier
@@ -77,14 +85,14 @@ fun EditProfileDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Profile Name") },
+                    label = { Text(stringResource(R.string.profile_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("Description") },
+                    label = { Text(stringResource(R.string.description)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -93,7 +101,7 @@ fun EditProfileDialog(
 
                 clusterSettings.forEachIndexed { index, setting ->
                     val hw = hwByPolicy[setting.policyId]
-                    val title = hw?.name ?: "Policy ${setting.policyId}"
+                    val title = hw?.name ?: stringResource(R.string.policy_fallback, setting.policyId)
                     val governors = hw?.availableGovernors.orEmpty().ifEmpty { listOf(setting.governor) }
                     val freqs = hw?.availableFrequenciesKHz.orEmpty()
                         .ifEmpty { listOf(setting.minFreqKHz, setting.maxFreqKHz).distinct().sorted() }
@@ -117,7 +125,7 @@ fun EditProfileDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         FrequencyDropdown(
-                            label = "Min Freq",
+                            label = stringResource(R.string.min_freq),
                             selectedKHz = setting.minFreqKHz,
                             optionsKHz = freqs,
                             onSelected = { minF ->
@@ -130,7 +138,7 @@ fun EditProfileDialog(
                             modifier = Modifier.weight(1f),
                         )
                         FrequencyDropdown(
-                            label = "Max Freq",
+                            label = stringResource(R.string.max_freq),
                             selectedKHz = setting.maxFreqKHz,
                             optionsKHz = freqs,
                             onSelected = { maxF ->
@@ -146,7 +154,7 @@ fun EditProfileDialog(
                     val hwMax = hw?.hardwareMaxFreqKHz ?: setting.maxFreqKHz
                     if (hwMax > 0L && (setting.minFreqKHz >= setting.maxFreqKHz || setting.minFreqKHz >= (hwMax * 80L) / 100L)) {
                         Text(
-                            text = "Warning: High min frequency prevents idle scaling and may cause rapid heat & battery drain.",
+                            text = stringResource(R.string.high_min_freq_warning),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -167,12 +175,12 @@ fun EditProfileDialog(
                     )
                 },
             ) {
-                Text("Save")
+                Text(stringResource(R.string.save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.cancel))
             }
         },
     )
@@ -194,7 +202,7 @@ private fun GovernorDropdown(
             value = selected,
             onValueChange = {},
             readOnly = true,
-            label = { Text("Governor") },
+            label = { Text(stringResource(R.string.governor)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .menuAnchor(MenuAnchorType.PrimaryNotEditable)

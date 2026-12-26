@@ -1,9 +1,5 @@
 package com.cpu.manager.data.foreground
 
-/**
- * Pure parser for Android's activity/window dumpsys output. Matches component tokens like
- * `com.foo/.MainActivity` or `com.foo/com.foo.MainActivity` on focused/resumed activity lines.
- */
 object ForegroundAppParser {
     private val keywords = listOf(
         "ResumedActivity",

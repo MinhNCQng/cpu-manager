@@ -1,5 +1,6 @@
 package com.cpu.manager.data.persistence
 
+import android.util.Log
 import com.cpu.manager.domain.model.AppRule
 import com.cpu.manager.domain.repository.AppRuleRepository
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,7 @@ class JsonAppRuleRepository(
         encodeDefaults = true
     }
 
+    private var cachedRules: List<AppRule>? = null
     private val rulesFile: File get() = File(storageDir, "app_rules.json")
 
     override suspend fun getRules(): List<AppRule> = withContext(Dispatchers.IO) {
@@ -63,11 +65,21 @@ class JsonAppRuleRepository(
     }
 
     private fun readRulesUnsafe(): List<AppRule> {
-        if (!rulesFile.exists()) return emptyList()
-        return runCatching {
+        cachedRules?.let { return it }
+        if (!rulesFile.exists()) {
+            cachedRules = emptyList()
+            return emptyList()
+        }
+        val loaded = runCatching {
             val raw = rulesFile.readText()
             if (raw.isBlank()) emptyList() else json.decodeFromString<List<AppRule>>(raw)
-        }.getOrDefault(emptyList())
+        }.getOrElse { ex ->
+            Log.w(TAG, "Failed to read app rules; backing up corrupt file", ex)
+            backupCorruptFile(storageDir, rulesFile, TAG)
+            emptyList()
+        }
+        cachedRules = loaded
+        return loaded
     }
 
     private fun writeRulesAtomicUnsafe(rules: List<AppRule>): Boolean {
@@ -79,7 +91,14 @@ class JsonAppRuleRepository(
                 rulesFile.writeText(tmp.readText())
                 tmp.delete()
             }
+            cachedRules = rules.toList()
             true
+        }.onFailure {
+            Log.w(TAG, "Failed to write app rules", it)
         }.getOrDefault(false)
+    }
+
+    private companion object {
+        const val TAG = "JsonAppRuleRepository"
     }
 }

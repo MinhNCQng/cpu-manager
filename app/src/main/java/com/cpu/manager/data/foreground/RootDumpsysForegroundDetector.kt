@@ -2,10 +2,6 @@ package com.cpu.manager.data.foreground
 
 import com.cpu.manager.data.shell.ShellExecutor
 
-/**
- * Root fallback for foreground detection when Usage Access has not been granted.
- * Uses `grep -m` so dumpsys exits early once the focused activity line is found.
- */
 class RootDumpsysForegroundDetector(
     private val shell: ShellExecutor,
 ) : ForegroundAppDetector {

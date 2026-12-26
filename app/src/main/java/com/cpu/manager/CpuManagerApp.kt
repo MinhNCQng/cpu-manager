@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.cpu.manager.data.hardware.AndroidChargingRepository
 import com.cpu.manager.data.hardware.AndroidHardwareRepository
@@ -73,7 +74,7 @@ class AppContainer(application: Application) {
                 appContext,
                 Intent(appContext, PerAppMonitorService::class.java),
             )
-        }
+        }.onFailure { Log.w(TAG, "Failed to start per-app monitor", it) }
     }
 
     fun stopPerAppMonitor() {
@@ -82,7 +83,7 @@ class AppContainer(application: Application) {
                 Intent(appContext, PerAppMonitorService::class.java)
                     .setAction(PerAppMonitorService.ACTION_STOP),
             )
-        }
+        }.onFailure { Log.w(TAG, "Failed to stop per-app monitor", it) }
     }
 
     fun startChargingMonitor() {
@@ -91,7 +92,7 @@ class AppContainer(application: Application) {
                 appContext,
                 Intent(appContext, ChargingMonitorService::class.java),
             )
-        }
+        }.onFailure { Log.w(TAG, "Failed to start charging monitor", it) }
     }
 
     fun stopChargingMonitor() {
@@ -100,7 +101,11 @@ class AppContainer(application: Application) {
                 Intent(appContext, ChargingMonitorService::class.java)
                     .setAction(ChargingMonitorService.ACTION_STOP),
             )
-        }
+        }.onFailure { Log.w(TAG, "Failed to stop charging monitor", it) }
+    }
+
+    private companion object {
+        const val TAG = "AppContainer"
     }
 }
 
@@ -116,8 +121,7 @@ class CpuManagerApp : Application() {
     companion object {
         init {
             Shell.enableVerboseLogging = BuildConfig.DEBUG
-            // Avoid FLAG_MOUNT_MASTER for broad compatibility across Magisk, KernelSU, and APatch;
-            // /sys and /proc are shared across mount namespaces.
+            // Omit FLAG_MOUNT_MASTER so /sys and /proc work across Magisk, KernelSU, and APatch.
             Shell.setDefaultBuilder(
                 Shell.Builder.create()
                     .setTimeout(10L),

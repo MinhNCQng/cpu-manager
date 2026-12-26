@@ -37,11 +37,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/**
- * Foreground service that watches the foreground app and applies its per-app CPU profile.
- * Falls back to the global active profile for unassigned apps and applies the configured
- * screen-off profile while the screen is off.
- */
 class PerAppMonitorService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -59,6 +54,9 @@ class PerAppMonitorService : Service() {
     private var lastAppliedRawFingerprint: String? = null
     private var lastAppliedEffectiveFingerprint: String? = null
     private var lastNotificationText: String? = null
+
+    @Volatile
+    private var stopping = false
 
     override fun onCreate() {
         super.onCreate()
@@ -80,13 +78,19 @@ class PerAppMonitorService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            if (stopping) return START_NOT_STICKY
+            stopping = true
             monitorJob?.cancel()
             monitorJob = null
             scope.launch {
-                runCatching { applyGlobal(force = true) }
-                appContainer.foregroundState.value =
-                    ForegroundAppState(packageName = null, monitoringActive = false)
-                stopSelf()
+                try {
+                    runCatching { applyGlobal(force = true) }
+                        .onFailure { Log.w(TAG, "Failed to apply global profile on stop", it) }
+                    appContainer.foregroundState.value =
+                        ForegroundAppState(packageName = null, monitoringActive = false)
+                } finally {
+                    stopSelf()
+                }
             }
             return START_NOT_STICKY
         }
@@ -156,8 +160,6 @@ class PerAppMonitorService : Service() {
                     )
                     if (effective != null) {
                         if (confirmed != null) trackedPackage = confirmed
-                        // Force on real app switches: sysfs may have been changed outside this
-                        // service (manual apply, PowerHAL, another tool) since the cached write.
                         applyEffective(effective, force = confirmed != null)
                         appContainer.foregroundState.value =
                             appContainer.foregroundState.value.copy(packageName = decisionPackage)
@@ -252,8 +254,6 @@ class PerAppMonitorService : Service() {
     }.getOrDefault(packageName)
 
     private fun buildIgnoredPackages(): Set<String> {
-        // Only transient overlays are ignored. Launcher, CPU Manager itself, and unassigned apps
-        // are treated like any other foreground package and fall back to the global profile.
         val ignored = mutableSetOf("com.android.systemui")
         runCatching {
             val imm = getSystemService(InputMethodManager::class.java)

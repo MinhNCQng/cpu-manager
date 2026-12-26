@@ -1,9 +1,11 @@
 package com.cpu.manager
 
+import android.app.Application
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
@@ -30,6 +32,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -54,25 +58,28 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class NavTab(val label: String, val icon: ImageVector) {
-    DASHBOARD("Home", Icons.Default.Dashboard),
-    CHARGING("Charging", Icons.Default.BatteryChargingFull),
-    APPS("Apps", Icons.Default.Apps),
-    PROFILES("Profiles", Icons.Default.Tune),
-    SETTINGS("Settings", Icons.Default.Settings),
+private enum class NavTab(
+    @param:StringRes val labelRes: Int,
+    val icon: ImageVector,
+) {
+    DASHBOARD(R.string.tab_home, Icons.Default.Dashboard),
+    CHARGING(R.string.tab_charging, Icons.Default.BatteryChargingFull),
+    APPS(R.string.tab_apps, Icons.Default.Apps),
+    PROFILES(R.string.tab_profiles, Icons.Default.Tune),
+    SETTINGS(R.string.tab_settings, Icons.Default.Settings),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CpuManagerRoot(
-    viewModel: CpuViewModel = viewModel(),
-) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
+private fun CpuManagerRoot() {
+    val application = LocalContext.current.applicationContext as Application
+    val factory = remember(application) { CpuViewModel.Factory(application) }
+    val viewModel: CpuViewModel = viewModel(factory = factory)
     val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+    val editProfileUi by viewModel.editProfileUi.collectAsStateWithLifecycle()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
-    // Lifecycle-aware polling: runs only while Activity is STARTED (foreground)
     LifecycleStartEffect(Unit) {
         viewModel.setMonitoringActive(true)
         onStopOrDispose {
@@ -80,8 +87,8 @@ private fun CpuManagerRoot(
         }
     }
 
-    LaunchedEffect(uiState.snackbarMessage) {
-        val msg = uiState.snackbarMessage ?: return@LaunchedEffect
+    LaunchedEffect(snackbarMessage) {
+        val msg = snackbarMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
         viewModel.clearSnackbar()
     }
@@ -91,20 +98,21 @@ private fun CpuManagerRoot(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("CPU Manager") },
+                title = { Text(stringResource(R.string.app_name)) },
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             NavigationBar {
                 NavTab.entries.forEachIndexed { index, tab ->
+                    val label = stringResource(tab.labelRes)
                     NavigationBarItem(
                         selected = selectedTab == index,
                         onClick = { selectedTab = index },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        icon = { Icon(tab.icon, contentDescription = label) },
                         label = {
                             Text(
-                                text = tab.label,
+                                text = label,
                                 style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
                                 softWrap = false,
@@ -117,53 +125,100 @@ private fun CpuManagerRoot(
     ) { innerPadding ->
         val contentModifier = Modifier.padding(innerPadding)
         when (currentTab) {
-            NavTab.DASHBOARD -> DashboardScreen(
-                uiState = uiState,
-                onSelectProfile = viewModel::applyProfile,
-                onRecheckRoot = viewModel::recheckRoot,
-                modifier = contentModifier,
-            )
-            NavTab.CHARGING -> ChargingScreen(
-                charging = uiState.charging,
-                onToggleMonitoring = viewModel::setChargingMonitoring,
-                modifier = contentModifier,
-            )
-            NavTab.APPS -> AppsScreen(
-                uiState = uiState,
-                settings = settings,
-                onTogglePerApp = viewModel::setPerAppProfilesEnabled,
-                onRefreshUsageAccess = viewModel::refreshUsageAccess,
-                onAssignProfile = viewModel::assignAppProfile,
-                modifier = contentModifier,
-            )
-            NavTab.PROFILES -> ProfilesScreen(
-                uiState = uiState,
-                onApplyProfile = viewModel::applyProfile,
-                onCreateProfile = viewModel::startCreateProfile,
-                onEditProfile = viewModel::startEditProfile,
-                onDeleteProfile = viewModel::deleteProfile,
-                modifier = contentModifier,
-            )
-            NavTab.SETTINGS -> SettingsScreen(
-                settings = settings,
-                profiles = uiState.profiles,
-                isRootGranted = uiState.systemState.isRootGranted,
-                onPollingIntervalChange = viewModel::setPollingIntervalMs,
-                onApplyOnBootChange = viewModel::setApplyOnBoot,
-                onBootDelayChange = viewModel::setBootDelaySeconds,
-                onScreenOffProfileChange = viewModel::setScreenOffProfileId,
-                onRecheckRoot = viewModel::recheckRoot,
-                modifier = contentModifier,
-            )
+            NavTab.DASHBOARD -> DashboardTab(viewModel, contentModifier)
+            NavTab.CHARGING -> ChargingTab(viewModel, contentModifier)
+            NavTab.APPS -> AppsTab(viewModel, contentModifier)
+            NavTab.PROFILES -> ProfilesTab(viewModel, contentModifier)
+            NavTab.SETTINGS -> SettingsTab(viewModel, contentModifier)
         }
     }
 
-    uiState.editingProfile?.let { profile ->
+    editProfileUi?.let { edit ->
         EditProfileDialog(
-            profile = profile,
-            hardwareClusters = uiState.systemState.clusters,
+            profile = edit.profile,
+            hardwareClusters = edit.hardwareClusters,
             onDismiss = viewModel::dismissEdit,
             onSave = viewModel::saveProfile,
         )
     }
+}
+
+@Composable
+private fun DashboardTab(
+    viewModel: CpuViewModel,
+    modifier: Modifier,
+) {
+    val state by viewModel.dashboardState.collectAsStateWithLifecycle()
+    DashboardScreen(
+        uiState = state,
+        onSelectProfile = viewModel::applyProfile,
+        onRecheckRoot = viewModel::recheckRoot,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun ChargingTab(
+    viewModel: CpuViewModel,
+    modifier: Modifier,
+) {
+    val charging by viewModel.charging.collectAsStateWithLifecycle()
+    ChargingScreen(
+        charging = charging,
+        onToggleMonitoring = viewModel::setChargingMonitoring,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun AppsTab(
+    viewModel: CpuViewModel,
+    modifier: Modifier,
+) {
+    val state by viewModel.appsState.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    AppsScreen(
+        uiState = state,
+        settings = settings,
+        onTogglePerApp = viewModel::setPerAppProfilesEnabled,
+        onRefreshUsageAccess = viewModel::refreshUsageAccess,
+        onAssignProfile = viewModel::assignAppProfile,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun ProfilesTab(
+    viewModel: CpuViewModel,
+    modifier: Modifier,
+) {
+    val state by viewModel.profilesState.collectAsStateWithLifecycle()
+    ProfilesScreen(
+        uiState = state,
+        onApplyProfile = viewModel::applyProfile,
+        onCreateProfile = viewModel::startCreateProfile,
+        onEditProfile = viewModel::startEditProfile,
+        onDeleteProfile = viewModel::deleteProfile,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun SettingsTab(
+    viewModel: CpuViewModel,
+    modifier: Modifier,
+) {
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val state by viewModel.settingsState.collectAsStateWithLifecycle()
+    SettingsScreen(
+        settings = settings,
+        profiles = state.profiles,
+        isRootGranted = state.isRootGranted,
+        onPollingIntervalChange = viewModel::setPollingIntervalMs,
+        onApplyOnBootChange = viewModel::setApplyOnBoot,
+        onBootDelayChange = viewModel::setBootDelaySeconds,
+        onScreenOffProfileChange = viewModel::setScreenOffProfileId,
+        onRecheckRoot = viewModel::recheckRoot,
+        modifier = modifier,
+    )
 }

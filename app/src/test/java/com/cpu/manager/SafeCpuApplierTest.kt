@@ -3,6 +3,7 @@ package com.cpu.manager
 import com.cpu.manager.data.hardware.SafeCpuApplier
 import com.cpu.manager.data.shell.ShellExecutor
 import com.cpu.manager.data.shell.ShellResult
+import com.cpu.manager.data.shell.shellQuote
 import com.cpu.manager.domain.model.ClusterSetting
 import com.cpu.manager.domain.model.CpuCluster
 import com.cpu.manager.domain.model.CpuProfile
@@ -50,7 +51,7 @@ class SafeCpuApplierTest {
                 ClusterSetting(
                     policyId = 0,
                     governor = "performance",
-                    minFreqKHz = 1_800_000L, // > currentMax (1_248_000L)
+                    minFreqKHz = 1_800_000L,
                     maxFreqKHz = 2_265_600L,
                 ),
             ),
@@ -124,6 +125,37 @@ class SafeCpuApplierTest {
 
         assertEquals(1, report.appliedCount)
         assertEquals(2, report.failedCount)
+    }
+
+    @Test
+    fun `quotes shell metacharacters in written values`() = runTest {
+        var lastCommand: String? = null
+        val shell = object : ShellExecutor {
+            override suspend fun isRootGranted(): Boolean = true
+            override suspend fun refreshRootStatus(): Boolean = true
+            override suspend fun exec(command: String, asRoot: Boolean): ShellResult {
+                lastCommand = command
+                return ShellResult(listOf("R|0", "R|0"))
+            }
+        }
+        val maliciousGovernor = "uag'; rm -rf /; echo '"
+        val applier = SafeCpuApplier(shell)
+        val profile = CpuProfile(
+            id = "evil",
+            name = "Evil",
+            clusters = listOf(
+                ClusterSetting(0, maliciousGovernor, 364_800L, 1_248_000L),
+            ),
+        )
+
+        applier.apply(profile, listOf(cluster0))
+
+        val command = requireNotNull(lastCommand)
+        val quotedValue = shellQuote(maliciousGovernor)
+        assertEquals("'uag'\"'\"'; rm -rf /; echo '\"'\"''", quotedValue)
+        assertTrue(command.contains("printf '%s\\n' $quotedValue > "))
+        assertTrue(command.contains(shellQuote("/sys/devices/system/cpu/cpufreq/policy0/scaling_governor")))
+        assertFalse(command.contains("'$maliciousGovernor'"))
     }
 
     @Test

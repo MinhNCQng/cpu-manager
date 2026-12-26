@@ -15,9 +15,9 @@ class ProcStatParserTest {
             "cpu1 50 0 50 400 0 0 0 0",
         )
         val tick2 = listOf(
-            "cpu  150 0 150 900 0 0 0 0", // +100 busy, +100 idle => 50%
-            "cpu0 100 0 50 450 0 0 0 0", // +50 busy, +50 idle => 50%
-            "cpu1 150 0 50 400 0 0 0 0", // +100 busy, +0 idle => 100%
+            "cpu  150 0 150 900 0 0 0 0",
+            "cpu0 100 0 50 450 0 0 0 0",
+            "cpu1 150 0 50 400 0 0 0 0",
         )
 
         val (firstOverall, _) = parser.parse(tick1)

@@ -12,10 +12,6 @@ data class ThermalZoneSelection(
     val isEmpty: Boolean get() = cpuZone == null && batteryZone == null
 }
 
-/**
- * Resolves the most accurate CPU and Battery thermal zones from `/sys/class/thermal/thermal_zone*`
- * across Qualcomm Snapdragon, MediaTek Dimensity/Helio, Samsung Exynos, and Google Tensor SoCs.
- */
 object ThermalZoneResolver {
 
     data class ZoneCandidate(
@@ -66,16 +62,12 @@ object ThermalZoneResolver {
     }
 
     private fun scoreCpuSensor(type: String): Int = when {
-        // Qualcomm Snapdragon
         type == "cpuss-0" || type == "cpuss_0" -> 100
         type.startsWith("cpuss") -> 95
         type.startsWith("cpu-0-0") || type.startsWith("cpu0") -> 90
-        // MediaTek
         type == "mtktscpu" || type == "soc_max" -> 95
-        // Samsung Exynos / Google Tensor
         type == "big" || type == "mid" || type == "little" -> 92
         type == "soc_therm" || type == "soc_thermal" -> 88
-        // Generic CPU sensors
         type.startsWith("cpu-") || type.contains("cpu_therm") -> 80
         type.contains("tsens_tz_sensor") -> 70
         type.contains("cpu") && !type.contains("gpu") && !type.contains("bat") &&

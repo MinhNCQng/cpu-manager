@@ -32,9 +32,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cpu.manager.BuildConfig
+import com.cpu.manager.R
 import com.cpu.manager.domain.model.AppSettings
 import com.cpu.manager.domain.model.CpuProfile
 import kotlin.math.roundToInt
@@ -74,13 +77,16 @@ fun SettingsScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Monitoring",
+                    text = stringResource(R.string.monitoring),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Refresh interval: ${(pollingSlider / 250f).roundToInt() * 250} ms",
+                    text = stringResource(
+                        R.string.refresh_interval,
+                        (pollingSlider / 250f).roundToInt() * 250,
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Slider(
@@ -93,7 +99,7 @@ fun SettingsScreen(
                     steps = 17,
                 )
                 Text(
-                    text = "Polling pauses automatically when the app is in the background.",
+                    text = stringResource(R.string.polling_background_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -115,12 +121,12 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Apply Active Profile on Boot",
+                            text = stringResource(R.string.apply_on_boot),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "Includes boot-loop safety guard (auto-disables if interrupted).",
+                            text = stringResource(R.string.apply_on_boot_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -134,7 +140,7 @@ fun SettingsScreen(
                 if (settings.bootCrashDetected) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Safety guard triggered: previous boot apply did not finish cleanly, so Apply on Boot was automatically disabled.",
+                        text = stringResource(R.string.boot_guard_triggered),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -142,8 +148,13 @@ fun SettingsScreen(
 
                 if (settings.applyOnBoot) {
                     Spacer(Modifier.height(12.dp))
+                    val bootDelaySeconds = bootDelaySlider.roundToInt()
                     Text(
-                        text = "Boot delay: ${bootDelaySlider.roundToInt()} seconds",
+                        text = pluralStringResource(
+                            R.plurals.boot_delay,
+                            bootDelaySeconds,
+                            bootDelaySeconds,
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Slider(
@@ -156,7 +167,7 @@ fun SettingsScreen(
                         steps = 9,
                     )
                     Text(
-                        text = "30–45s is recommended on ColorOS / HyperOS / OneUI so vendor PowerHAL finishes booting first.",
+                        text = stringResource(R.string.boot_delay_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -173,12 +184,12 @@ fun SettingsScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Screen-off profile",
+                    text = stringResource(R.string.screen_off_profile),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = "Applied while the screen is off. Waking re-applies the foreground app's profile.",
+                    text = stringResource(R.string.screen_off_profile_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -200,23 +211,36 @@ fun SettingsScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Root & About",
+                    text = stringResource(R.string.root_and_about),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Root status: ${if (isRootGranted) "Granted (Persistent libsu shell)" else "Not granted"}",
+                    text = stringResource(
+                        R.string.root_status,
+                        stringResource(
+                            if (isRootGranted) {
+                                R.string.root_status_granted
+                            } else {
+                                R.string.root_status_not_granted
+                            },
+                        ),
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    text = "Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                    text = stringResource(
+                        R.string.version_format,
+                        BuildConfig.VERSION_NAME,
+                        BuildConfig.VERSION_CODE,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(10.dp))
                 Button(onClick = onRecheckRoot) {
-                    Text("Recheck Root Access")
+                    Text(stringResource(R.string.recheck_root_access))
                 }
             }
         }
@@ -232,7 +256,7 @@ private fun ScreenOffProfileDropdown(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedName = profiles.firstOrNull { it.id == selectedProfileId }?.name
-        ?: "Global active profile"
+        ?: stringResource(R.string.global_active_profile)
     ExposedDropdownMenuBox(
         expanded = expanded,
         onExpandedChange = { expanded = !expanded },
@@ -241,7 +265,7 @@ private fun ScreenOffProfileDropdown(
             value = selectedName,
             onValueChange = {},
             readOnly = true,
-            label = { Text("Screen-off profile") },
+            label = { Text(stringResource(R.string.screen_off_profile)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .menuAnchor(MenuAnchorType.PrimaryNotEditable)
@@ -252,7 +276,7 @@ private fun ScreenOffProfileDropdown(
             onDismissRequest = { expanded = false },
         ) {
             DropdownMenuItem(
-                text = { Text("Global active profile") },
+                text = { Text(stringResource(R.string.global_active_profile)) },
                 onClick = {
                     onSelected(null)
                     expanded = false

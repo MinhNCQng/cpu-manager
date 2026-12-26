@@ -12,3 +12,4 @@
 *.jks
 *.keystore
 !gradle/wrapper/gradle-wrapper.jar
+/lab/

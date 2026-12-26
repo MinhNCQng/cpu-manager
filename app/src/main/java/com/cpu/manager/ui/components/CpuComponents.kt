@@ -32,8 +32,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.cpu.manager.R
 import com.cpu.manager.domain.model.CpuCluster
 import com.cpu.manager.domain.model.CpuCore
 import com.cpu.manager.domain.model.CpuProfile
@@ -68,7 +70,7 @@ fun OverallUsageCard(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "CPU Load",
+                        text = stringResource(R.string.cpu_load),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -78,7 +80,9 @@ fun OverallUsageCard(
                     onClick = onRecheckRoot,
                     label = {
                         Text(
-                            text = if (state.isRootGranted) "Root Active" else "No Root",
+                            text = stringResource(
+                                if (state.isRootGranted) R.string.root_active else R.string.no_root,
+                            ),
                             style = MaterialTheme.typography.labelMedium,
                         )
                     },
@@ -124,18 +128,20 @@ fun OverallUsageCard(
             ) {
                 ThermalMetricPill(
                     icon = Icons.Default.Thermostat,
-                    label = state.thermal.cpuSensorName?.let { "CPU ($it)" } ?: "CPU Temp",
+                    label = state.thermal.cpuSensorName?.let {
+                        stringResource(R.string.cpu_sensor_label, it)
+                    } ?: stringResource(R.string.cpu_temp),
                     value = state.thermal.cpuTempCelsius?.let {
                         String.format(Locale.US, "%.1f°C", it)
-                    } ?: "N/A",
+                    } ?: stringResource(R.string.not_available),
                     modifier = Modifier.weight(1f),
                 )
                 ThermalMetricPill(
                     icon = Icons.Default.BatteryChargingFull,
-                    label = "Battery",
+                    label = stringResource(R.string.battery),
                     value = state.thermal.batteryTempCelsius?.let {
                         String.format(Locale.US, "%.1f°C", it)
-                    } ?: "N/A",
+                    } ?: stringResource(R.string.not_available),
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -143,7 +149,7 @@ fun OverallUsageCard(
             if (state.clusters.isEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "CPU sysfs unavailable. Grant root access to read hardware state.",
+                    text = stringResource(R.string.cpu_sysfs_unavailable),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -314,4 +320,3 @@ fun CoreUsageRow(
         )
     }
 }
-

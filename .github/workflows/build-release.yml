@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -39,30 +42,35 @@ jobs:
             echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
             echo "path=$RUNNER_TEMP/release.keystore" >> "$GITHUB_OUTPUT"
           else
-            echo "No release keystore secret configured; using debug signing."
+            echo "::warning::No release keystore secret configured; using debug signing."
             echo "path=" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Compute Version
         id: version
         run: |
-          # Base version lives in app/build.gradle.kts defaultConfig; each CI run appends
-          # the workflow run number so release versions stay unique and upgradeable.
-          BASE_CODE=$(sed -nE 's/.*\?:[[:space:]]*([0-9]+)[[:space:]]*\)?[[:space:]]*$/\1/p' app/build.gradle.kts | head -n1)
-          BASE_NAME=$(sed -nE 's/.*\?:[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -n1)
+          BASE_CODE=$(sed -n 's/^VERSION_CODE=//p' version.properties)
+          BASE_NAME=$(sed -n 's/^VERSION_NAME=//p' version.properties)
           if [ -z "$BASE_CODE" ] || [ -z "$BASE_NAME" ]; then
-            echo "Failed to parse base version from app/build.gradle.kts" >&2
+            echo "Failed to read base version from version.properties" >&2
             exit 1
           fi
-          RUN_NUMBER="${{ github.run_number }}"
-          VERSION_CODE=$((BASE_CODE + RUN_NUMBER))
-          VERSION_NAME="${BASE_NAME}.${RUN_NUMBER}"
-          echo "Base: code=$BASE_CODE name=$BASE_NAME, run=$RUN_NUMBER"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            VERSION_CODE="$BASE_CODE"
+            VERSION_NAME="${BASE_NAME}-pr.${{ github.event.pull_request.number }}"
+            TAG=""
+          else
+            RUN_NUMBER="${{ github.run_number }}"
+            VERSION_CODE=$((BASE_CODE + RUN_NUMBER))
+            VERSION_NAME="${BASE_NAME}.${RUN_NUMBER}"
+            TAG="v$VERSION_NAME"
+          fi
+          echo "Base: code=$BASE_CODE name=$BASE_NAME"
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
-          echo "tag=v$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
-      - name: Run Unit Tests & Build Release APK
+      - name: Run Unit Tests, Lint & Build Release APK
         env:
           VERSION_CODE: ${{ steps.version.outputs.code }}
           VERSION_NAME: ${{ steps.version.outputs.name }}
@@ -70,9 +78,10 @@ jobs:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: ./gradlew testDebugUnitTest assembleRelease --no-daemon
+        run: ./gradlew testDebugUnitTest lintDebug assembleRelease --no-daemon
 
       - name: Prepare Release Artifacts
+        if: github.event_name != 'pull_request'
         run: |
           mkdir -p release-artifacts
           APK_NAME="cpu-manager-${{ steps.version.outputs.tag }}.apk"
@@ -81,12 +90,14 @@ jobs:
           ls -lh release-artifacts
 
       - name: Upload Build Artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: cpu-manager-${{ steps.version.outputs.tag }}
           path: release-artifacts/*
 
       - name: Create GitHub Release
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}

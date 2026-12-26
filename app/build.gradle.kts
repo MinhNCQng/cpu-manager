@@ -1,7 +1,13 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+}
+
+val versionProps = Properties().apply {
+    rootProject.file("version.properties").inputStream().use { load(it) }
 }
 
 android {
@@ -12,8 +18,10 @@ android {
         applicationId = "com.cpu.manager"
         minSdk = 26
         targetSdk = 36
-        versionCode = (System.getenv("VERSION_CODE")?.toIntOrNull()) ?: 18
-        versionName = System.getenv("VERSION_NAME") ?: "2.4.1"
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull()
+            ?: versionProps.getProperty("VERSION_CODE").toInt()
+        versionName = System.getenv("VERSION_NAME")
+            ?: versionProps.getProperty("VERSION_NAME")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -55,6 +63,10 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
 
     packaging {

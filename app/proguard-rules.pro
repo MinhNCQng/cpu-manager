@@ -23,8 +23,3 @@
 -keep class * extends androidx.work.ListenableWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
-
-# Keep AndroidViewModel constructors under R8 full mode
--keep class * extends androidx.lifecycle.AndroidViewModel {
-    public <init>(android.app.Application);
-}

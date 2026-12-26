@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import android.util.LruCache
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -38,22 +39,33 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.cpu.manager.R
 import com.cpu.manager.domain.model.AppRule
 import com.cpu.manager.domain.model.AppSettings
 import com.cpu.manager.ui.AppListItem
-import com.cpu.manager.ui.CpuUiState
+import com.cpu.manager.ui.AppsUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private const val ICON_CACHE_SIZE = 128
+private const val ICON_SIZE_PX = 96
+
+private val appIconCache = LruCache<String, ImageBitmap>(ICON_CACHE_SIZE)
 
 internal fun filterAndSortApps(
     apps: List<AppListItem>,
@@ -78,7 +90,7 @@ internal fun filterAndSortApps(
 
 @Composable
 fun AppsScreen(
-    uiState: CpuUiState,
+    uiState: AppsUiState,
     settings: AppSettings,
     onTogglePerApp: (Boolean) -> Unit,
     onRefreshUsageAccess: () -> Unit,
@@ -97,7 +109,6 @@ fun AppsScreen(
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) {
-        // The monitor still runs if notifications are blocked; keep enabling regardless.
         onTogglePerApp(true)
     }
 
@@ -126,12 +137,12 @@ fun AppsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Per-app CPU profiles",
+                                text = stringResource(R.string.per_app_profiles),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = "Switch the CPU profile automatically to match the app in the foreground.",
+                                text = stringResource(R.string.per_app_profiles_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -161,23 +172,29 @@ fun AppsScreen(
                         val foregroundLabel = uiState.foregroundPackage?.let { pkg ->
                             uiState.launchableApps.firstOrNull { it.packageName == pkg }?.label ?: pkg
                         }
+                        val statusText = stringResource(
+                            if (uiState.monitoringActive) R.string.monitor_active else R.string.monitor_starting,
+                        )
+                        val foregroundText = foregroundLabel ?: stringResource(R.string.foreground_unknown)
                         Text(
-                            text = buildString {
-                                append(if (uiState.monitoringActive) "Monitor active" else "Monitor starting")
-                                append(" · Foreground: ")
-                                append(foregroundLabel ?: "unknown")
-                            },
+                            text = stringResource(
+                                R.string.monitor_status_foreground,
+                                statusText,
+                                foregroundText,
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Medium,
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = if (uiState.usageAccessGranted) {
-                                "Usage Access granted · lightweight foreground detection active."
-                            } else {
-                                "Usage Access not granted · using root dumpsys fallback (slightly higher battery cost)."
-                            },
+                            text = stringResource(
+                                if (uiState.usageAccessGranted) {
+                                    R.string.usage_access_granted
+                                } else {
+                                    R.string.usage_access_missing
+                                },
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (uiState.usageAccessGranted) {
                                 MaterialTheme.colorScheme.onSurfaceVariant
@@ -197,7 +214,7 @@ fun AppsScreen(
                                 },
                                 contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
                             ) {
-                                Text("Grant Usage Access")
+                                Text(stringResource(R.string.grant_usage_access))
                             }
                         }
                     }
@@ -209,7 +226,7 @@ fun AppsScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                label = { Text("Search apps") },
+                label = { Text(stringResource(R.string.search_apps)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -228,7 +245,13 @@ fun AppsScreen(
         if (filteredApps.isEmpty()) {
             item {
                 Text(
-                    text = if (uiState.launchableApps.isEmpty()) "Loading installed apps…" else "No matching apps.",
+                    text = stringResource(
+                        if (uiState.launchableApps.isEmpty()) {
+                            R.string.loading_installed_apps
+                        } else {
+                            R.string.no_matching_apps
+                        },
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(8.dp),
@@ -256,8 +279,8 @@ fun AppsScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     ProfileOptionRow(
-                        title = "Global default",
-                        subtitle = "Use the active global profile",
+                        title = stringResource(R.string.global_default),
+                        subtitle = stringResource(R.string.global_default_desc),
                         selected = currentRule == null,
                         onClick = {
                             onAssignProfile(target.packageName, target.label, null)
@@ -279,7 +302,7 @@ fun AppsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { dialogTarget = null }) {
-                    Text("Close")
+                    Text(stringResource(R.string.close))
                 }
             },
         )
@@ -293,13 +316,20 @@ private fun AppRuleRow(
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
-    val icon = remember(app.packageName) {
-        runCatching {
-            context.packageManager
-                .getApplicationIcon(app.packageName)
-                .toBitmap(96, 96)
-                .asImageBitmap()
-        }.getOrNull()
+    val icon by produceState<ImageBitmap?>(
+        initialValue = appIconCache.get(app.packageName),
+        key1 = app.packageName,
+    ) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.packageManager
+                        .getApplicationIcon(app.packageName)
+                        .toBitmap(ICON_SIZE_PX, ICON_SIZE_PX)
+                        .asImageBitmap()
+                }.getOrNull()?.also { appIconCache.put(app.packageName, it) }
+            }
+        }
     }
     Card(
         modifier = Modifier
@@ -316,7 +346,7 @@ private fun AppRuleRow(
         ) {
             if (icon != null) {
                 Image(
-                    bitmap = icon,
+                    bitmap = icon!!,
                     contentDescription = null,
                     modifier = Modifier.size(40.dp),
                 )
@@ -345,7 +375,7 @@ private fun AppRuleRow(
             }
             Spacer(Modifier.width(8.dp))
             Text(
-                text = assignedProfileName ?: "Global",
+                text = assignedProfileName ?: stringResource(R.string.global),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (assignedProfileName != null) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (assignedProfileName != null) {

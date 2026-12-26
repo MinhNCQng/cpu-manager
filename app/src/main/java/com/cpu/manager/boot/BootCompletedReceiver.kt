@@ -3,6 +3,7 @@ package com.cpu.manager.boot
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
@@ -11,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import java.util.concurrent.TimeUnit
 
 class BootCompletedReceiver : BroadcastReceiver() {
@@ -25,32 +27,40 @@ class BootCompletedReceiver : BroadcastReceiver() {
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val settingsRepo = app.container.settingsRepository
-                val settings = settingsRepo.settings.first()
-                if (settings.perAppProfilesEnabled) {
-                    app.container.startPerAppMonitor()
+                withTimeout(BOOT_HANDLING_TIMEOUT_MS) {
+                    val settingsRepo = app.container.settingsRepository
+                    val settings = settingsRepo.settings.first()
+                    if (settings.perAppProfilesEnabled) {
+                        app.container.startPerAppMonitor()
+                    }
+                    if (!settings.applyOnBoot) return@withTimeout
+
+                    // Abort boot apply when a previous run never completed to avoid a boot loop.
+                    if (settingsRepo.isBootApplyInProgress()) {
+                        settingsRepo.markBootCrashDetected(true)
+                        return@withTimeout
+                    }
+
+                    val request = OneTimeWorkRequestBuilder<BootApplyWorker>()
+                        .setInitialDelay(settings.bootDelaySeconds.toLong(), TimeUnit.SECONDS)
+                        .build()
+
+                    WorkManager.getInstance(context).enqueueUniqueWork(
+                        BootApplyWorker.WORK_NAME,
+                        ExistingWorkPolicy.REPLACE,
+                        request,
+                    )
                 }
-                if (!settings.applyOnBoot) return@launch
-
-                // Boot-loop safety guard: if a previous boot-apply never finished cleanly,
-                // abort and disable apply-on-boot so the user isn't stuck in a crash loop.
-                if (settingsRepo.isBootApplyInProgress()) {
-                    settingsRepo.markBootCrashDetected(true)
-                    return@launch
-                }
-
-                val request = OneTimeWorkRequestBuilder<BootApplyWorker>()
-                    .setInitialDelay(settings.bootDelaySeconds.toLong(), TimeUnit.SECONDS)
-                    .build()
-
-                WorkManager.getInstance(context).enqueueUniqueWork(
-                    BootApplyWorker.WORK_NAME,
-                    ExistingWorkPolicy.REPLACE,
-                    request,
-                )
+            } catch (t: Throwable) {
+                Log.w(TAG, "Boot completed handling failed", t)
             } finally {
                 pendingResult.finish()
             }
         }
+    }
+
+    private companion object {
+        const val TAG = "BootCompletedReceiver"
+        const val BOOT_HANDLING_TIMEOUT_MS = 8_000L
     }
 }

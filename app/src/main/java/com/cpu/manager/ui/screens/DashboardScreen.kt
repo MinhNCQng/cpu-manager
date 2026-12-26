@@ -27,17 +27,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.cpu.manager.R
 import com.cpu.manager.domain.model.CpuProfile
-import com.cpu.manager.ui.CpuUiState
+import com.cpu.manager.ui.DashboardUiState
 import com.cpu.manager.ui.components.ClusterCard
 import com.cpu.manager.ui.components.OverallUsageCard
 import com.cpu.manager.ui.components.ProfileChipRow
 
 @Composable
 fun DashboardScreen(
-    uiState: CpuUiState,
+    uiState: DashboardUiState,
     onSelectProfile: (CpuProfile) -> Unit,
     onRecheckRoot: () -> Unit,
     modifier: Modifier = Modifier,
@@ -66,7 +68,7 @@ fun DashboardScreen(
         if (uiState.profiles.isNotEmpty()) {
             item(key = "profiles_header") {
                 Text(
-                    text = "Quick Profiles",
+                    text = stringResource(R.string.quick_profiles),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -103,7 +105,7 @@ fun DashboardScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Modified by system (${uiState.driftedFields.size})",
+                                text = stringResource(R.string.modified_by_system, uiState.driftedFields.size),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -112,14 +114,14 @@ fun DashboardScreen(
                         Spacer(Modifier.height(4.dp))
                         uiState.driftedFields.take(3).forEach { drift ->
                             Text(
-                                text = "• $drift",
+                                text = stringResource(R.string.drift_item, drift),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                             )
                         }
                         if (uiState.driftedFields.size > 3) {
                             Text(
-                                text = "• +${uiState.driftedFields.size - 3} more",
+                                text = stringResource(R.string.drift_more, uiState.driftedFields.size - 3),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                             )
@@ -129,7 +131,7 @@ fun DashboardScreen(
                             onClick = { onSelectProfile(activeProfile) },
                             enabled = !uiState.isApplying,
                         ) {
-                            Text("Re-apply '${activeProfile.name}'")
+                            Text(stringResource(R.string.reapply_profile, activeProfile.name))
                         }
                     }
                 }
@@ -138,7 +140,7 @@ fun DashboardScreen(
 
         item(key = "clusters_header") {
             Text(
-                text = "CPU Clusters (${state.clusters.size})",
+                text = stringResource(R.string.cpu_clusters_header, state.clusters.size),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

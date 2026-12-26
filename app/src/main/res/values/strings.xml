@@ -1,3 +1,106 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">CPU Manager</string>
+
+    <string name="tab_home">Home</string>
+    <string name="tab_charging">Charging</string>
+    <string name="tab_apps">Apps</string>
+    <string name="tab_profiles">Profiles</string>
+    <string name="tab_settings">Settings</string>
+
+    <string name="cpu_load">CPU Load</string>
+    <string name="root_active">Root Active</string>
+    <string name="no_root">No Root</string>
+    <string name="cpu_sensor_label">CPU (%1$s)</string>
+    <string name="cpu_temp">CPU Temp</string>
+    <string name="battery">Battery</string>
+    <string name="not_available">N/A</string>
+    <string name="cpu_sysfs_unavailable">CPU sysfs unavailable. Grant root access to read hardware state.</string>
+
+    <string name="quick_profiles">Quick Profiles</string>
+    <string name="modified_by_system">Modified by system (%1$d)</string>
+    <string name="drift_item">• %1$s</string>
+    <string name="drift_more" tools:ignore="PluralsCandidate">• +%1$d more</string>
+    <string name="reapply_profile">Re-apply \'%1$s\'</string>
+    <string name="cpu_clusters_header">CPU Clusters (%1$d)</string>
+
+    <string name="per_app_profiles">Per-app CPU profiles</string>
+    <string name="per_app_profiles_desc">Switch the CPU profile automatically to match the app in the foreground.</string>
+    <string name="monitor_active">Monitor active</string>
+    <string name="monitor_starting">Monitor starting</string>
+    <string name="monitor_status_foreground">%1$s · Foreground: %2$s</string>
+    <string name="foreground_unknown">unknown</string>
+    <string name="usage_access_granted">Usage Access granted · lightweight foreground detection active.</string>
+    <string name="usage_access_missing">Usage Access not granted · using root dumpsys fallback (slightly higher battery cost).</string>
+    <string name="grant_usage_access">Grant Usage Access</string>
+    <string name="search_apps">Search apps</string>
+    <string name="loading_installed_apps">Loading installed apps…</string>
+    <string name="no_matching_apps">No matching apps.</string>
+    <string name="global_default">Global default</string>
+    <string name="global_default_desc">Use the active global profile</string>
+    <string name="close">Close</string>
+    <string name="global">Global</string>
+
+    <string name="charging_power">Charging Power</string>
+    <string name="value_placeholder">—</string>
+    <string name="voltage">Voltage</string>
+    <string name="current">Current</string>
+    <string name="two_cells_format">2 cells · %1$.2f V + %2$.2f V</string>
+    <string name="start_monitoring">Start monitoring</string>
+    <string name="stop_monitoring">Stop monitoring</string>
+    <string name="charging_sampling_desc">1s sampling · runs with screen off · live update in status bar</string>
+    <string name="notifications_blocked">Notifications are blocked, so the live update can\'t appear. Enable notifications for CPU Manager.</string>
+    <string name="enable_notifications">Enable notifications</string>
+    <string name="live_updates_disabled">Live updates are disabled for CPU Manager. Allow them so power stays visible in the status-bar chip and on the lock screen.</string>
+    <string name="enable_live_updates">Enable live updates</string>
+    <string name="battery_optimization_on">Battery optimization is on; screen-off sampling may pause.</string>
+    <string name="disable_battery_optimization">Disable battery optimization</string>
+    <string name="power_over_time">Power over time</string>
+    <string name="collecting_samples">Collecting samples…</string>
+    <string name="start_monitoring_hint">Start monitoring to record charging power</string>
+    <string name="peak">Peak</string>
+    <string name="average">Average</string>
+    <string name="duration">Duration</string>
+
+    <string name="new_profile">New Profile</string>
+    <string name="active_badge">ACTIVE</string>
+    <string name="edit">Edit</string>
+    <string name="delete">Delete</string>
+    <string name="policy_summary">Policy %1$d: %2$s  •  %3$s – %4$s</string>
+    <string name="applying">Applying…</string>
+    <string name="apply_profile">Apply Profile</string>
+    <string name="delete_profile_title">Delete profile?</string>
+    <string name="delete_profile_message">Delete \'%1$s\'? Any per-app rules using this profile will revert to Global default.</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="monitoring">Monitoring</string>
+    <string name="refresh_interval">Refresh interval: %1$d ms</string>
+    <string name="polling_background_note">Polling pauses automatically when the app is in the background.</string>
+    <string name="apply_on_boot">Apply Active Profile on Boot</string>
+    <string name="apply_on_boot_desc">Includes boot-loop safety guard (auto-disables if interrupted).</string>
+    <string name="boot_guard_triggered">Safety guard triggered: previous boot apply did not finish cleanly, so Apply on Boot was automatically disabled.</string>
+    <plurals name="boot_delay">
+        <item quantity="one">Boot delay: %1$d second</item>
+        <item quantity="other">Boot delay: %1$d seconds</item>
+    </plurals>
+    <string name="boot_delay_hint">30–45s is recommended on ColorOS / HyperOS / OneUI so vendor PowerHAL finishes booting first.</string>
+    <string name="screen_off_profile">Screen-off profile</string>
+    <string name="screen_off_profile_desc">Applied while the screen is off. Waking re-applies the foreground app\'s profile.</string>
+    <string name="global_active_profile">Global active profile</string>
+    <string name="root_and_about">Root &amp; About</string>
+    <string name="root_status">Root status: %1$s</string>
+    <string name="root_status_granted">Granted (Persistent libsu shell)</string>
+    <string name="root_status_not_granted">Not granted</string>
+    <string name="version_format">Version: %1$s (%2$d)</string>
+    <string name="recheck_root_access">Recheck Root Access</string>
+
+    <string name="edit_default_profile">Edit Default Profile</string>
+    <string name="configure_profile">Configure Profile</string>
+    <string name="profile_name">Profile Name</string>
+    <string name="description">Description</string>
+    <string name="policy_fallback">Policy %1$d</string>
+    <string name="governor">Governor</string>
+    <string name="min_freq">Min Freq</string>
+    <string name="max_freq">Max Freq</string>
+    <string name="high_min_freq_warning">Warning: High min frequency prevents idle scaling and may cause rapid heat &amp; battery drain.</string>
+    <string name="save">Save</string>
 </resources>

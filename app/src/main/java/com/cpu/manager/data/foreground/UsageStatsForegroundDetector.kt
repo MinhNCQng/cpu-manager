@@ -30,10 +30,6 @@ object UsageAccess {
     }
 }
 
-/**
- * Cheap, permission-based foreground detection using UsageStats events with an incremental
- * time cursor so each poll only scans new events.
- */
 class UsageStatsForegroundDetector(
     private val context: Context,
 ) : ForegroundAppDetector {

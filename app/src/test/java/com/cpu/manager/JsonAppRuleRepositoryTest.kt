@@ -36,7 +36,6 @@ class JsonAppRuleRepositoryTest {
         assertFalse(repo.deleteRule("com.game"))
         assertEquals(1, repo.getRules().size)
 
-        // Reload from disk with a fresh repository instance.
         val reloaded = JsonAppRuleRepository(tempFolder.root)
         assertEquals(listOf("com.video"), reloaded.getRules().map { it.packageName })
     }
@@ -53,6 +52,20 @@ class JsonAppRuleRepositoryTest {
         assertEquals(1, remaining.size)
         assertEquals("com.video", remaining[0].packageName)
         assertFalse(repo.deleteRulesForProfile("profile_perf"))
+    }
+
+    @Test
+    fun `caches rules in memory with coherent writes`() = runTest {
+        val repo = JsonAppRuleRepository(tempFolder.root)
+        assertTrue(repo.saveRule(AppRule("com.first", "First", "profile_one")))
+        val rulesFile = java.io.File(tempFolder.root, "app_rules.json")
+        assertTrue(rulesFile.delete())
+        assertEquals(listOf("com.first"), repo.getRules().map { it.packageName })
+
+        assertTrue(repo.saveRule(AppRule("com.second", "Second", "profile_two")))
+        assertEquals(2, repo.getRules().size)
+        assertTrue(repo.deleteRule("com.first"))
+        assertEquals(listOf("com.second"), repo.getRules().map { it.packageName })
     }
 
     @Test

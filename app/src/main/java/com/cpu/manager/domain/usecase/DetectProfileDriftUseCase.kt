@@ -4,10 +4,6 @@ import com.cpu.manager.domain.model.CpuCluster
 import com.cpu.manager.domain.model.CpuProfile
 import com.cpu.manager.domain.model.formatFrequencyKHz
 
-/**
- * Compares the active [CpuProfile] against live hardware [CpuCluster] states to detect when
- * the OS / PowerHAL / thermal daemon has overridden applied settings.
- */
 class DetectProfileDriftUseCase {
 
     fun detectDrifts(

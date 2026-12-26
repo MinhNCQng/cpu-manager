@@ -1,6 +1,7 @@
 package com.cpu.manager.data.hardware
 
 import com.cpu.manager.data.shell.ShellExecutor
+import com.cpu.manager.data.shell.shellQuote
 import com.cpu.manager.domain.model.CpuCluster
 import com.cpu.manager.domain.model.CpuCore
 import com.cpu.manager.domain.model.SystemCpuState
@@ -8,10 +9,6 @@ import com.cpu.manager.domain.model.ThermalInfo
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/**
- * Reads all CPU cluster, per-core, usage, and thermal sysfs nodes in a single batched
- * shell invocation per polling tick to minimize CPU/battery overhead.
- */
 class SysfsBatchReader(
     private val shell: ShellExecutor,
     private val procStatParser: ProcStatParser = ProcStatParser(),
@@ -111,8 +108,12 @@ class SysfsBatchReader(
         isRoot: Boolean,
         zones: ThermalZoneSelection,
     ): RawSnapshot {
-        val cpuTempCmd = zones.cpuZone?.path?.let { "r1 '$it'; echo \"CPU_TEMP=${'$'}v\"" } ?: ""
-        val batTempCmd = zones.batteryZone?.path?.let { "r1 '$it'; echo \"BAT_TEMP=${'$'}v\"" } ?: ""
+        val cpuTempCmd = zones.cpuZone?.path?.let {
+            "r1 ${shellQuote(it)}; echo \"CPU_TEMP=${'$'}v\""
+        } ?: ""
+        val batTempCmd = zones.batteryZone?.path?.let {
+            "r1 ${shellQuote(it)}; echo \"BAT_TEMP=${'$'}v\""
+        } ?: ""
 
         val script = """
             r1() { v=""; IFS= read -r v < "${'$'}1" 2>/dev/null; }
@@ -215,7 +216,6 @@ class SysfsBatchReader(
         val rawList = policyBlocks.entries
             .sortedBy { it.key }
             .map { (policyId, map) ->
-                // Prefer related_cpus over affected_cpus so offline cores remain mapped to their policy
                 val cpusStr = map["related"].takeUnless { it.isNullOrBlank() }
                     ?: map["affected"].takeUnless { it.isNullOrBlank() }
                     ?: policyId.toString()
@@ -237,7 +237,6 @@ class SysfsBatchReader(
                 val hwMin = map["hw_min"]?.toLongOrNull() ?: curMin
                 val hwMax = map["hw_max"]?.toLongOrNull() ?: curMax
 
-                // Include hwMin & hwMax (e.g. boost frequencies not listed in scaling_available_frequencies)
                 val mergedFreqs = (rawAvailFreqs + listOf(hwMin, hwMax, curMin, curMax))
                     .filter { it > 0L }
                     .distinct()

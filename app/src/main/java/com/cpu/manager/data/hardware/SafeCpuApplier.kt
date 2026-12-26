@@ -1,17 +1,11 @@
 package com.cpu.manager.data.hardware
 
 import com.cpu.manager.data.shell.ShellExecutor
+import com.cpu.manager.data.shell.shellQuote
 import com.cpu.manager.domain.model.ApplyReport
 import com.cpu.manager.domain.model.CpuCluster
 import com.cpu.manager.domain.model.CpuProfile
 
-/**
- * Applies a sanitized [CpuProfile] to Linux cpufreq sysfs safely:
- * - Handles `scaling_min_freq` / `scaling_max_freq` write ordering so the kernel never
- *   rejects a bound because the sibling bound is still on the wrong side.
- * - Runs each sysfs write independently (no `&&` chain abort) and reports write failures
- *   from the shell exit codes.
- */
 class SafeCpuApplier(
     private val shell: ShellExecutor,
 ) {
@@ -41,8 +35,7 @@ class SafeCpuApplier(
 
             when {
                 setting.minFreqKHz > 0L && setting.maxFreqKHz > 0L -> {
-                    // If new min exceeds current max, raise max FIRST, then write min.
-                    // Otherwise write min FIRST, then max — never clobbering the value just written.
+                    // Raise max before min if new min exceeds current max, otherwise min first; never clobber.
                     if (setting.minFreqKHz > currentMax) {
                         ops.add(maxOp)
                         ops.add(minOp)
@@ -74,7 +67,9 @@ class SafeCpuApplier(
 
         val script = buildString {
             for (op in operations) {
-                appendLine("printf '%s\\n' '${op.value}' > '${op.path}' 2>/dev/null; echo \"R|${'$'}?\"")
+                appendLine(
+                    "printf '%s\\n' ${shellQuote(op.value)} > ${shellQuote(op.path)} 2>/dev/null; echo \"R|${'$'}?\"",
+                )
             }
         }
 

@@ -5,13 +5,8 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** A colored band of the live-update progress bar, [length] is in tenths of a watt. */
 internal data class ChargingProgressBand(val length: Int, val color: Int)
 
-/**
- * Copy and progress-bar geometry for the charging monitor notification / Android 16 live update.
- * Pure Kotlin so the formatting and clamping rules can be unit tested without Android.
- */
 internal data class ChargingNotificationContent(
     val title: String,
     val text: String,
@@ -20,9 +15,7 @@ internal data class ChargingNotificationContent(
     val progress: Int?,
     val bands: List<ChargingProgressBand>,
     val accentColor: Int?,
-) {
-    enum class ChargeState { IDLE, CHARGING, DISCHARGING }
-}
+)
 
 internal object ChargingNotificationFormatter {
 
@@ -37,18 +30,16 @@ internal object ChargingNotificationFormatter {
     private const val COLOR_MODERATE = 0xFFF59E0B.toInt()
     private const val COLOR_HIGH = 0xFFEF4444.toInt()
 
-    // Charging uses cool colors (fast charging = brighter/violet); discharging uses the
-    // familiar green -> amber -> red consumption scale.
     private val CHARGING_BANDS = listOf(
-        ChargingProgressBand(200, COLOR_CYAN),   // 0 – 20 W
-        ChargingProgressBand(450, COLOR_SKY),    // 20 – 65 W
-        ChargingProgressBand(350, COLOR_VIOLET), // 65 – 100 W
+        ChargingProgressBand(200, COLOR_CYAN),
+        ChargingProgressBand(450, COLOR_SKY),
+        ChargingProgressBand(350, COLOR_VIOLET),
     )
 
     private val DISCHARGING_BANDS = listOf(
-        ChargingProgressBand(30, COLOR_EFFICIENT),  // 0 – 3 W
-        ChargingProgressBand(50, COLOR_MODERATE),   // 3 – 8 W
-        ChargingProgressBand(70, COLOR_HIGH),       // 8 – 15 W
+        ChargingProgressBand(30, COLOR_EFFICIENT),
+        ChargingProgressBand(50, COLOR_MODERATE),
+        ChargingProgressBand(70, COLOR_HIGH),
     )
 
     fun format(reading: ChargingReading?): ChargingNotificationContent {
@@ -100,7 +91,6 @@ internal object ChargingNotificationFormatter {
         )
     }
 
-    /** Status-bar chip text; Android 16 suggests at most 7 characters. */
     fun shortCriticalText(powerWatts: Float): String {
         val magnitude = abs(powerWatts)
         val number = if (magnitude >= 10f) {
@@ -108,7 +98,6 @@ internal object ChargingNotificationFormatter {
         } else {
             String.format(Locale.US, "%.1f", magnitude)
         }
-        // "+" marks charging, "-" marks battery drain.
         val sign = if (powerWatts < 0f) "-" else "+"
         return "$sign${number}W"
     }

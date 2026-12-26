@@ -50,13 +50,12 @@ class ValidateProfileUseCase {
         if (hw != null) {
             val hwMin = hw.hardwareMinFreqKHz.coerceAtLeast(0L)
             val hwMax = hw.hardwareMaxFreqKHz.coerceAtLeast(hwMin)
-            // Fill missing bounds from current hardware state so every saved profile has both bounds.
             if (minF <= 0L) minF = hw.currentMinFreqKHz.takeIf { it > 0L } ?: hwMin
             if (maxF <= 0L) maxF = hw.currentMaxFreqKHz.takeIf { it > 0L } ?: hwMax
             minF = minF.coerceIn(hwMin, hwMax)
             maxF = maxF.coerceIn(hwMin, hwMax)
 
-            // Snap to nearest valid OPP table entry when kernel exposes a real frequency table (> 2 entries)
+            // Mirror tables with <= 2 entries only repeat bounds, not real OPPs.
             val oppTable = hw.availableFrequenciesKHz
             if (oppTable.size > 2) {
                 minF = snapToNearest(minF, oppTable)

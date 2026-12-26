@@ -8,11 +8,6 @@ import com.cpu.manager.data.shell.ShellExecutor
 import com.cpu.manager.domain.model.ChargingReading
 import com.cpu.manager.domain.repository.ChargingRepository
 
-/**
- * Reads battery charging power from `/sys/class/power_supply` nodes in a single batched shell
- * call (root when available, plain shell otherwise), falling back to [BatteryManager]
- * when sysfs does not expose voltage and current.
- */
 class AndroidChargingRepository(
     private val shell: ShellExecutor,
     private val context: Context,

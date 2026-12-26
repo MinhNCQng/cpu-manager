@@ -4,11 +4,6 @@ import com.cpu.manager.domain.model.AppRule
 import com.cpu.manager.domain.model.CpuProfile
 import com.cpu.manager.domain.model.EffectiveProfile
 
-/**
- * Picks the profile that should be active for the current foreground package:
- * an app rule override when per-app profiles are enabled and the rule points to an existing
- * profile, otherwise the globally active profile.
- */
 class ResolveEffectiveProfileUseCase {
 
     fun resolve(

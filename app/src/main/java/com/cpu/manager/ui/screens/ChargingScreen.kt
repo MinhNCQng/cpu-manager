@@ -5,7 +5,6 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
@@ -42,12 +41,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -55,8 +55,10 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.cpu.manager.R
 import com.cpu.manager.domain.model.ChargingMonitorState
 import com.cpu.manager.domain.model.ChargingSample
 import java.text.SimpleDateFormat
@@ -67,6 +69,47 @@ import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToInt
+
+internal const val MAX_CHART_POINTS = 360
+
+internal data class ChartStats(
+    val minPower: Float,
+    val maxPower: Float,
+    val averagePower: Float,
+    val durationMs: Long,
+)
+
+internal fun computeChartStats(samples: List<ChargingSample>): ChartStats? {
+    if (samples.size < 2) return null
+    var min = Float.MAX_VALUE
+    var max = -Float.MAX_VALUE
+    var sum = 0.0
+    for (sample in samples) {
+        if (sample.powerWatts < min) min = sample.powerWatts
+        if (sample.powerWatts > max) max = sample.powerWatts
+        sum += sample.powerWatts
+    }
+    return ChartStats(
+        minPower = min,
+        maxPower = max,
+        averagePower = (sum / samples.size).toFloat(),
+        durationMs = samples.last().timestampMs - samples.first().timestampMs,
+    )
+}
+
+internal fun downsampleSamples(
+    samples: List<ChargingSample>,
+    maxPoints: Int = MAX_CHART_POINTS,
+): List<ChargingSample> {
+    if (samples.size <= maxPoints || maxPoints < 3) return samples
+    val step = (samples.size - 1).toDouble() / (maxPoints - 1)
+    val result = ArrayList<ChargingSample>(maxPoints)
+    for (i in 0 until maxPoints) {
+        val index = (i * step).roundToInt().coerceIn(0, samples.lastIndex)
+        result.add(samples[index])
+    }
+    return result
+}
 
 @Composable
 fun ChargingScreen(
@@ -91,7 +134,6 @@ fun ChargingScreen(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         notificationsGranted = granted
-        // Monitoring still runs without notifications, but the live update needs the permission.
         if (pendingStart) {
             pendingStart = false
             onToggleMonitoring(true)
@@ -103,6 +145,9 @@ fun ChargingScreen(
         notificationsGranted = hasNotificationPermission(context)
         liveUpdatesAllowed = canPostPromotedNotifications(notificationManager)
     }
+
+    val chartStats = remember(samples) { computeChartStats(samples) }
+    val placeholder = stringResource(R.string.value_placeholder)
 
     Column(
         modifier = modifier
@@ -132,13 +177,13 @@ fun ChargingScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Charging Power",
+                            text = stringResource(R.string.charging_power),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
                     Text(
-                        text = latest?.status ?: "—",
+                        text = latest?.status ?: placeholder,
                         style = MaterialTheme.typography.labelMedium,
                         color = if (charging.isMonitoring) {
                             MaterialTheme.colorScheme.primary
@@ -151,7 +196,7 @@ fun ChargingScreen(
                 Spacer(Modifier.height(10.dp))
 
                 Text(
-                    text = latest?.powerWatts?.let { formatWattsSigned(it) } ?: "—",
+                    text = latest?.powerWatts?.let { formatWattsSigned(it) } ?: placeholder,
                     style = MaterialTheme.typography.displaySmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
@@ -164,22 +209,22 @@ fun ChargingScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     MetricPill(
-                        label = "Voltage",
+                        label = stringResource(R.string.voltage),
                         value = latest?.voltageVolts?.let {
                             String.format(Locale.US, "%.2f V", it)
-                        } ?: "—",
+                        } ?: placeholder,
                         modifier = Modifier.weight(1f),
                     )
                     MetricPill(
-                        label = "Current",
+                        label = stringResource(R.string.current),
                         value = latest?.currentAmps?.let {
                             String.format(Locale.US, "%+.2f A", it)
-                        } ?: "—",
+                        } ?: placeholder,
                         modifier = Modifier.weight(1f),
                     )
                     MetricPill(
-                        label = "Battery",
-                        value = latest?.batteryPercent?.let { "$it%" } ?: "—",
+                        label = stringResource(R.string.battery),
+                        value = latest?.batteryPercent?.let { "$it%" } ?: placeholder,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -187,12 +232,7 @@ fun ChargingScreen(
                 latest?.cellVoltagesVolts?.takeIf { it.size == 2 }?.let { cells ->
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = String.format(
-                            Locale.US,
-                            "2 cells · %.2f V + %.2f V",
-                            cells[0],
-                            cells[1],
-                        ),
+                        text = stringResource(R.string.two_cells_format, cells[0], cells[1]),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -215,39 +255,43 @@ fun ChargingScreen(
                         }
                     },
                 ) {
-                    Text(if (charging.isMonitoring) "Stop monitoring" else "Start monitoring")
+                    Text(
+                        stringResource(
+                            if (charging.isMonitoring) R.string.stop_monitoring else R.string.start_monitoring,
+                        ),
+                    )
                 }
 
                 if (charging.isMonitoring) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "1s sampling · runs with screen off · live update in status bar",
+                        text = stringResource(R.string.charging_sampling_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (!notificationsGranted) {
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = "Notifications are blocked, so the live update can't appear. Enable notifications for CPU Manager.",
+                            text = stringResource(R.string.notifications_blocked),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.tertiary,
                         )
                         Spacer(Modifier.height(6.dp))
                         FilledTonalButton(onClick = { openNotificationSettings(context) }) {
-                            Text("Enable notifications")
+                            Text(stringResource(R.string.enable_notifications))
                         }
                     } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
                         !liveUpdatesAllowed
                     ) {
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = "Live updates are disabled for CPU Manager. Allow them so power stays visible in the status-bar chip and on the lock screen.",
+                            text = stringResource(R.string.live_updates_disabled),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.tertiary,
                         )
                         Spacer(Modifier.height(6.dp))
                         FilledTonalButton(onClick = { openLiveUpdateSettings(context) }) {
-                            Text("Enable live updates")
+                            Text(stringResource(R.string.enable_live_updates))
                         }
                     }
                 }
@@ -264,7 +308,7 @@ fun ChargingScreen(
                 if (charging.isMonitoring && !batteryOptimizationIgnored) {
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "Battery optimization is on; screen-off sampling may pause.",
+                        text = stringResource(R.string.battery_optimization_on),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.tertiary,
                     )
@@ -274,12 +318,12 @@ fun ChargingScreen(
                             runCatching {
                                 context.startActivity(
                                     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
-                                        .setData(Uri.parse("package:${context.packageName}")),
+                                        .setData("package:${context.packageName}".toUri()),
                                 )
                             }
                         },
                     ) {
-                        Text("Disable battery optimization")
+                        Text(stringResource(R.string.disable_battery_optimization))
                     }
                 }
             }
@@ -294,14 +338,14 @@ fun ChargingScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Power over time",
+                    text = stringResource(R.string.power_over_time),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(8.dp))
 
-                if (samples.size < 2) {
+                if (chartStats == null) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -309,11 +353,13 @@ fun ChargingScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = if (charging.isMonitoring) {
-                                "Collecting samples…"
-                            } else {
-                                "Start monitoring to record charging power"
-                            },
+                            text = stringResource(
+                                if (charging.isMonitoring) {
+                                    R.string.collecting_samples
+                                } else {
+                                    R.string.start_monitoring_hint
+                                },
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -321,6 +367,7 @@ fun ChargingScreen(
                 } else {
                     PowerChart(
                         samples = samples,
+                        stats = chartStats,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(220.dp),
@@ -331,18 +378,18 @@ fun ChargingScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         MetricPill(
-                            label = "Peak",
-                            value = formatWattsSigned(samples.maxOf { it.powerWatts }),
+                            label = stringResource(R.string.peak),
+                            value = formatWattsSigned(chartStats.maxPower),
                             modifier = Modifier.weight(1f),
                         )
                         MetricPill(
-                            label = "Average",
-                            value = formatWattsSigned(samples.map { it.powerWatts }.average().toFloat()),
+                            label = stringResource(R.string.average),
+                            value = formatWattsSigned(chartStats.averagePower),
                             modifier = Modifier.weight(1f),
                         )
                         MetricPill(
-                            label = "Duration",
-                            value = formatDuration(samples.last().timestampMs - samples.first().timestampMs),
+                            label = stringResource(R.string.duration),
+                            value = formatDuration(chartStats.durationMs),
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -380,9 +427,17 @@ private fun MetricPill(
     }
 }
 
+private data class ChartData(
+    val bounds: AxisBounds,
+    val points: List<ChargingSample>,
+    val startMs: Long,
+    val endMs: Long,
+)
+
 @Composable
 private fun PowerChart(
     samples: List<ChargingSample>,
+    stats: ChartStats,
     modifier: Modifier = Modifier,
 ) {
     val lineColor = MaterialTheme.colorScheme.primary
@@ -391,6 +446,15 @@ private fun PowerChart(
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val textMeasurer = rememberTextMeasurer()
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+
+    val chartData = remember(samples, stats) {
+        ChartData(
+            bounds = niceAxis(stats.minPower, stats.maxPower),
+            points = downsampleSamples(samples),
+            startMs = samples.first().timestampMs,
+            endMs = samples.last().timestampMs,
+        )
+    }
 
     Canvas(modifier = modifier) {
         val labelStyle = TextStyle(color = labelColor, fontSize = 10.sp)
@@ -401,10 +465,7 @@ private fun PowerChart(
         val chartWidth = (size.width - leftPad - rightPad).coerceAtLeast(1f)
         val chartHeight = (size.height - topPad - bottomPad).coerceAtLeast(1f)
 
-        val (axisMin, axisMax, step) = niceAxis(
-            minPower = samples.minOf { it.powerWatts },
-            maxPower = samples.maxOf { it.powerWatts },
-        )
+        val (axisMin, axisMax, step) = chartData.bounds
         val axisSpan = (axisMax - axisMin).coerceAtLeast(step)
 
         fun yOf(power: Float): Float =
@@ -450,11 +511,11 @@ private fun PowerChart(
             )
         }
 
-        val t0 = samples.first().timestampMs
-        val t1 = samples.last().timestampMs
+        val t0 = chartData.startMs
+        val t1 = chartData.endMs
         val timeSpan = (t1 - t0).coerceAtLeast(1L)
 
-        val points = samples.map { sample ->
+        val points = chartData.points.map { sample ->
             Offset(
                 x = leftPad + chartWidth * ((sample.timestampMs - t0) / timeSpan.toFloat()),
                 y = yOf(sample.powerWatts),

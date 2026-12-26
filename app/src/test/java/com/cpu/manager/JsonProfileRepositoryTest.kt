@@ -49,6 +49,28 @@ class JsonProfileRepositoryTest {
     }
 
     @Test
+    fun `caches profiles and active id in memory with coherent writes`() = runTest {
+        val repo = JsonProfileRepository(tempFolder.root)
+        repo.ensureInitialized(clusters)
+        val profilesFile = java.io.File(tempFolder.root, "cpu_profiles.json")
+        assertTrue(profilesFile.delete())
+        assertEquals(3, repo.getProfiles().size)
+
+        repo.setActiveProfileId("my_profile")
+        val activeFile = java.io.File(tempFolder.root, "active_profile.txt")
+        assertTrue(activeFile.delete())
+        assertEquals("my_profile", repo.getActiveProfileId())
+
+        assertTrue(repo.saveProfile(CpuProfile(id = "cached", name = "Cached")))
+        assertTrue(repo.getProfiles().any { it.id == "cached" })
+        assertTrue(repo.deleteProfile("cached"))
+        assertFalse(repo.getProfiles().any { it.id == "cached" })
+
+        repo.setActiveProfileId(null)
+        assertTrue(repo.getActiveProfileId() == null)
+    }
+
+    @Test
     fun `stock default avoids capturing powersave or performance on fresh install`() = runTest {
         val powersaveClusters = listOf(
             clusters[0].copy(currentGovernor = "powersave"),

@@ -3,11 +3,6 @@ package com.cpu.manager.data.hardware
 import com.cpu.manager.domain.model.ChargingReading
 import kotlin.math.abs
 
-/**
- * Parses batched `PS:<name>:<key>=<value>` lines read from `/sys/class/power_supply` nodes.
- * Kernel power_supply units are uV / uA / uW, but some vendor gauges (e.g. Oplus/Realme)
- * report current in mA and voltage in mV; see [currentToAmps] / [voltageToVolts].
- */
 object ChargingSysfsParser {
 
     private const val PREFIX = "PS:"
@@ -21,7 +16,6 @@ object ChargingSysfsParser {
     private const val CELL_VOLTAGE_MIN_MV = 2_500L
     private const val CELL_VOLTAGE_MAX_MV = 5_200L
 
-    /** A standard sysfs voltage above this is already a series pack, not one cell. */
     private const val PACK_VOLTAGE_MIN_VOLTS = 6f
 
     fun parse(lines: List<String>): ChargingReading? {
@@ -171,31 +165,18 @@ object ChargingSysfsParser {
         return 1
     }
 
-    /**
-     * Kernel standard is microamps, but vendor gauges such as Oplus/Realme report mA.
-     * A phone in the foreground never draws below ~20 mA, so small non-zero values
-     * can only be milliamps.
-     */
     internal fun currentToAmps(rawCurrent: Long?): Float? {
         if (rawCurrent == null) return null
         val microAmps = if (abs(rawCurrent) in 1L..20_000L) rawCurrent * 1_000L else rawCurrent
         return microAmps / 1_000_000f
     }
 
-    /**
-     * Kernel standard is microvolts; a few vendor nodes report millivolts (e.g. 3883).
-     * Battery voltages never fall in the 1-20 mV range, so small values are millivolts.
-     */
     internal fun voltageToVolts(rawVoltage: Long?): Float? {
         if (rawVoltage == null || rawVoltage <= 0L) return null
         val microVolts = if (rawVoltage in 1_000L..20_000L) rawVoltage * 1_000L else rawVoltage
         return microVolts / 1_000_000f
     }
 
-    /**
-     * Normalizes vendor-dependent current sign using battery status:
-     * positive = current entering the battery, negative = discharging.
-     */
     internal fun normalizeCurrentSign(currentAmps: Float?, status: String?): Float? {
         if (currentAmps == null) return null
         return when {

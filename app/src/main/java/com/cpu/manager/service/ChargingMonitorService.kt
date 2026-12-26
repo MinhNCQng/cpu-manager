@@ -33,20 +33,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/**
- * Foreground service that samples battery charging power once per second while the user
- * has enabled charging monitoring. Holds a partial wake lock so sampling continues with
- * the screen off, and publishes samples to [AppContainer.chargingState] for the UI chart.
- *
- * On Android 16+ the ongoing notification is posted as a promoted Live Update with a
- * status-bar chip showing current power, so the value stays visible outside the app.
- */
 class ChargingMonitorService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var appContainer: AppContainer
     private var monitorJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var lastWakeLockRenewMs = 0L
     private var lastNotificationKey: String? = null
     private var lastNotificationUpdateMs = 0L
 
@@ -67,7 +60,7 @@ class ChargingMonitorService : Service() {
         }
         if (monitorJob?.isActive != true) {
             appContainer.chargingState.value = ChargingMonitorState(isMonitoring = true)
-            acquireWakeLock()
+            ensureWakeLock()
             monitorJob = scope.launch { monitorLoop() }
         }
         return START_NOT_STICKY
@@ -87,9 +80,7 @@ class ChargingMonitorService : Service() {
     private suspend fun monitorLoop() {
         while (currentCoroutineContext().isActive) {
             try {
-                // OEM power managers (e.g. ColorOS proxy wake locks) can force-release our
-                // lock while the screen is off; re-acquire when needed.
-                if (wakeLock?.isHeld != true) acquireWakeLock()
+                ensureWakeLock()
                 sampleOnce()
             } catch (ce: CancellationException) {
                 throw ce
@@ -140,24 +131,27 @@ class ChargingMonitorService : Service() {
         stopSelf()
     }
 
-    private fun acquireWakeLock() {
+    private fun ensureWakeLock() {
+        val now = SystemClock.elapsedRealtime()
+        val lock = wakeLock ?: getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "cpu-manager:charging-monitor")
+            .apply {
+                setReferenceCounted(false)
+                wakeLock = this
+            }
+        if (lock.isHeld && now - lastWakeLockRenewMs < WAKE_LOCK_RENEW_INTERVAL_MS) return
         runCatching {
-            val powerManager = getSystemService(PowerManager::class.java)
-            val lock = powerManager.newWakeLock(
-                PowerManager.PARTIAL_WAKE_LOCK,
-                "cpu-manager:charging-monitor",
-            )
-            lock.setReferenceCounted(false)
-            lock.acquire()
-            wakeLock = lock
-        }
+            if (lock.isHeld) lock.release()
+            lock.acquire(WAKE_LOCK_TIMEOUT_MS)
+            lastWakeLockRenewMs = now
+        }.onFailure { Log.w(TAG, "wake lock acquire failed", it) }
     }
 
     private fun releaseWakeLock() {
         runCatching {
             wakeLock?.let { if (it.isHeld) it.release() }
-        }
-        wakeLock = null
+        }.onFailure { Log.w(TAG, "wake lock release failed", it) }
+        lastWakeLockRenewMs = 0L
     }
 
     private fun createNotificationChannel() {
@@ -206,16 +200,11 @@ class ChargingMonitorService : Service() {
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_PROGRESS)
 
-        // Accent color follows the current power band (charging: cyan/sky/violet,
-        // discharging: green/amber/red) so state is readable at a glance.
         content.accentColor?.let { builder.setColor(it) }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
             content.shortCriticalText?.let { builder.setShortCriticalText(it) }
             val style = Notification.ProgressStyle()
-                // Keep every band at full color so the charging (cyan/sky/violet) vs
-                // discharging (green/amber/red) palette is readable across the whole bar;
-                // the bolt tracker marks the current level.
                 .setStyledByProgress(false)
             if (content.progress != null) {
                 style
@@ -232,7 +221,6 @@ class ChargingMonitorService : Service() {
                 style.setProgressIndeterminate(true)
             }
             builder.setStyle(style)
-            // Requested via the AndroidX/36.1 extra so we don't need a newer SDK compile target.
             builder.addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
         } else if (content.progress != null && content.progressMax != null) {
             builder.setProgress(content.progressMax, content.progress, false)
@@ -274,9 +262,10 @@ class ChargingMonitorService : Service() {
         private const val NOTIFICATION_ID = 1002
         private const val TAG = "ChargingMonitor"
         private const val SAMPLE_INTERVAL_MS = 1_000L
-        private const val MAX_SAMPLES = 3_600 // 1 hour at 1 sample/second
-        private const val NOTIFICATION_UPDATE_INTERVAL_MS = 500L
-        // Copied from NotificationCompat / API 36.1 Notification; keeps minSdk at 26.
+        private const val MAX_SAMPLES = 3_600
+        private const val NOTIFICATION_UPDATE_INTERVAL_MS = 2_000L
+        private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1_000L
+        private const val WAKE_LOCK_RENEW_INTERVAL_MS = 5 * 60 * 1_000L
         private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
     }
 }

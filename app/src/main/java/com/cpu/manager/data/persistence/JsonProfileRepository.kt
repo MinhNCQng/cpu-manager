@@ -1,5 +1,6 @@
 package com.cpu.manager.data.persistence
 
+import android.util.Log
 import com.cpu.manager.domain.model.ClusterSetting
 import com.cpu.manager.domain.model.CpuCluster
 import com.cpu.manager.domain.model.CpuProfile
@@ -22,6 +23,10 @@ class JsonProfileRepository(
         encodeDefaults = true
     }
 
+    private var cachedProfiles: List<CpuProfile>? = null
+    private var cachedActiveProfileId: String? = null
+    private var activeProfileLoaded = false
+
     private val profilesFile: File get() = File(storageDir, "cpu_profiles.json")
     private val activeProfileFile: File get() = File(storageDir, "active_profile.txt")
 
@@ -40,16 +45,14 @@ class JsonProfileRepository(
                 }
 
                 val updated = loaded.filterNot { it.isDefault }.toMutableList()
-                val defaultProfile = createDefaultProfile(clusters)
-                updated.add(0, defaultProfile)
+                updated.add(0, createDefaultProfile(clusters))
 
                 if (updated.size == 1 && clusters.isNotEmpty()) {
                     updated.add(createBatterySaverPreset(clusters))
                     updated.add(createPerformancePreset(clusters))
                 }
 
-                writeProfilesAtomicUnsafe(updated)
-                updated
+                if (writeProfilesAtomicUnsafe(updated)) updated else loaded
             }
         }
 
@@ -80,47 +83,70 @@ class JsonProfileRepository(
             val current = readProfilesUnsafe()
             val target = current.firstOrNull { it.id == id } ?: return@withLock false
             if (target.isDefault) return@withLock false
-            val remaining = current.filterNot { it.id == id }
-            writeProfilesAtomicUnsafe(remaining)
+            writeProfilesAtomicUnsafe(current.filterNot { it.id == id })
         }
     }
 
     override suspend fun getActiveProfileId(): String? = withContext(Dispatchers.IO) {
         mutex.withLock {
-            runCatching {
-                if (activeProfileFile.exists()) {
-                    activeProfileFile.readText().trim().ifBlank { null }
-                } else null
-            }.getOrNull()
+            if (!activeProfileLoaded) {
+                cachedActiveProfileId = runCatching {
+                    if (activeProfileFile.exists()) {
+                        activeProfileFile.readText().trim().ifBlank { null }
+                    } else {
+                        null
+                    }
+                }.onFailure {
+                    Log.w(TAG, "Failed to read active profile id", it)
+                }.getOrNull()
+                activeProfileLoaded = true
+            }
+            cachedActiveProfileId
         }
     }
 
     override suspend fun setActiveProfileId(id: String?) {
         withContext(Dispatchers.IO) {
             mutex.withLock {
+                val clean = id?.takeIf { it.isNotBlank() }
                 runCatching {
                     if (!storageDir.exists()) storageDir.mkdirs()
-                    if (id.isNullOrBlank()) {
-                        activeProfileFile.delete()
+                    if (clean == null) {
+                        if (activeProfileFile.exists()) activeProfileFile.delete()
                     } else {
                         val tmp = File(storageDir, "active_profile.txt.tmp")
-                        tmp.writeText(id)
+                        tmp.writeText(clean)
                         if (!tmp.renameTo(activeProfileFile)) {
-                            activeProfileFile.writeText(id)
+                            activeProfileFile.writeText(clean)
                             tmp.delete()
                         }
                     }
+                }.onSuccess {
+                    cachedActiveProfileId = clean
+                    activeProfileLoaded = true
+                }.onFailure {
+                    Log.w(TAG, "Failed to persist active profile id", it)
                 }
             }
         }
     }
 
     private fun readProfilesUnsafe(): List<CpuProfile> {
-        if (!profilesFile.exists()) return emptyList()
-        return runCatching {
+        cachedProfiles?.let { return it }
+        if (!profilesFile.exists()) {
+            cachedProfiles = emptyList()
+            return emptyList()
+        }
+        val loaded = runCatching {
             val raw = profilesFile.readText()
             if (raw.isBlank()) emptyList() else json.decodeFromString<List<CpuProfile>>(raw)
-        }.getOrDefault(emptyList())
+        }.getOrElse { ex ->
+            Log.w(TAG, "Failed to read profiles; backing up corrupt file", ex)
+            backupCorruptFile(storageDir, profilesFile, TAG)
+            emptyList()
+        }
+        cachedProfiles = loaded
+        return loaded
     }
 
     private fun writeProfilesAtomicUnsafe(profiles: List<CpuProfile>): Boolean {
@@ -132,16 +158,18 @@ class JsonProfileRepository(
                 profilesFile.writeText(tmp.readText())
                 tmp.delete()
             }
+            cachedProfiles = profiles.toList()
             true
+        }.onFailure {
+            Log.w(TAG, "Failed to write profiles", it)
         }.getOrDefault(false)
     }
 
     private fun createDefaultProfile(clusters: List<CpuCluster>): CpuProfile {
         val settings = clusters.map { c ->
-            val stockGovernor = resolveStockGovernor(c)
             ClusterSetting(
                 policyId = c.policyId,
-                governor = stockGovernor,
+                governor = resolveStockGovernor(c),
                 minFreqKHz = c.hardwareMinFreqKHz,
                 maxFreqKHz = c.hardwareMaxFreqKHz,
             )
@@ -155,10 +183,6 @@ class JsonProfileRepository(
         )
     }
 
-    /**
-     * Avoids capturing extreme governors (`powersave` / `performance`) as Stock Default if the
-     * app is reinstalled while a custom profile is still active on the device without rebooting.
-     */
     private fun resolveStockGovernor(cluster: CpuCluster): String {
         if (cluster.currentGovernor != "powersave" && cluster.currentGovernor != "performance") {
             return cluster.currentGovernor
@@ -220,5 +244,9 @@ class JsonProfileRepository(
             isDefault = false,
             clusters = settings,
         )
+    }
+
+    private companion object {
+        const val TAG = "JsonProfileRepository"
     }
 }

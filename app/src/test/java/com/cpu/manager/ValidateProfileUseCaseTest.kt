@@ -56,8 +56,8 @@ class ValidateProfileUseCaseTest {
                 ClusterSetting(
                     policyId = 0,
                     governor = "uag",
-                    minFreqKHz = 500_000L,    // closest OPP is 364_800L
-                    maxFreqKHz = 1_500_000L,  // closest OPP is 1_248_000L
+                    minFreqKHz = 500_000L,
+                    maxFreqKHz = 1_500_000L,
                 ),
             ),
         )
