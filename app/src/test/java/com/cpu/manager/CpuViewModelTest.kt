@@ -94,6 +94,8 @@ class CpuViewModelTest {
             }
             return profiles
         }
+        override suspend fun resetDefaultProfile(clusters: List<CpuCluster>): CpuProfile? =
+            profiles.firstOrNull { it.isDefault }
         override suspend fun getProfiles(): List<CpuProfile> = profiles
         override suspend fun getProfile(id: String): CpuProfile? =
             profiles.firstOrNull { it.id == id }
@@ -281,6 +283,32 @@ class CpuViewModelTest {
             assertEquals("performance", profiles.activeId)
             assertEquals("Applied 'Performance'", vm.uiState.value.snackbarMessage)
             assertFalse(vm.uiState.value.isApplying)
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `defers default profile initialization until root is granted`() = runTest {
+        val hardware = FakeHardwareRepository(
+            SystemCpuState(isRootGranted = false, clusters = listOf(cluster0)),
+        )
+        val profiles = FakeProfileRepository()
+        val vm = createViewModel(hardware, profiles)
+        try {
+            advanceUntilIdle()
+            vm.refreshOnce()
+
+            assertEquals(0, profiles.ensureCalls)
+            assertFalse(vm.uiState.value.systemState.isRootGranted)
+
+            hardware.state = hardware.state.copy(isRootGranted = true)
+            vm.refreshOnce()
+
+            assertEquals(1, profiles.ensureCalls)
+            assertTrue(vm.uiState.value.systemState.isRootGranted)
+            assertEquals(1, vm.uiState.value.profiles.size)
         } finally {
             vm.viewModelScope.cancel()
             Dispatchers.resetMain()

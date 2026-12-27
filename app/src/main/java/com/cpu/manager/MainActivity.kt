@@ -6,13 +6,23 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,10 +40,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -78,6 +92,7 @@ private fun CpuManagerRoot() {
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val editProfileUi by viewModel.editProfileUi.collectAsStateWithLifecycle()
+    val rootGate by viewModel.rootGateState.collectAsStateWithLifecycle()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     LifecycleStartEffect(Unit) {
@@ -103,43 +118,116 @@ private fun CpuManagerRoot() {
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            NavigationBar {
-                NavTab.entries.forEachIndexed { index, tab ->
-                    val label = stringResource(tab.labelRes)
-                    NavigationBarItem(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        icon = { Icon(tab.icon, contentDescription = label) },
-                        label = {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        },
-                    )
+            if (!rootGate.isLoadingInitial && rootGate.isRootGranted) {
+                NavigationBar {
+                    NavTab.entries.forEachIndexed { index, tab ->
+                        val label = stringResource(tab.labelRes)
+                        NavigationBarItem(
+                            selected = selectedTab == index,
+                            onClick = { selectedTab = index },
+                            icon = { Icon(tab.icon, contentDescription = label) },
+                            label = {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            },
+                        )
+                    }
                 }
             }
         },
     ) { innerPadding ->
         val contentModifier = Modifier.padding(innerPadding)
-        when (currentTab) {
-            NavTab.DASHBOARD -> DashboardTab(viewModel, contentModifier)
-            NavTab.CHARGING -> ChargingTab(viewModel, contentModifier)
-            NavTab.APPS -> AppsTab(viewModel, contentModifier)
-            NavTab.PROFILES -> ProfilesTab(viewModel, contentModifier)
-            NavTab.SETTINGS -> SettingsTab(viewModel, contentModifier)
+        when {
+            rootGate.isLoadingInitial -> RootCheckingScreen(contentModifier)
+            !rootGate.isRootGranted -> RootRequiredScreen(
+                onRecheckRoot = viewModel::recheckRoot,
+                modifier = contentModifier,
+            )
+            else -> when (currentTab) {
+                NavTab.DASHBOARD -> DashboardTab(viewModel, contentModifier)
+                NavTab.CHARGING -> ChargingTab(viewModel, contentModifier)
+                NavTab.APPS -> AppsTab(viewModel, contentModifier)
+                NavTab.PROFILES -> ProfilesTab(viewModel, contentModifier)
+                NavTab.SETTINGS -> SettingsTab(viewModel, contentModifier)
+            }
         }
     }
 
-    editProfileUi?.let { edit ->
-        EditProfileDialog(
-            profile = edit.profile,
-            hardwareClusters = edit.hardwareClusters,
-            onDismiss = viewModel::dismissEdit,
-            onSave = viewModel::saveProfile,
-        )
+    if (rootGate.isRootGranted) {
+        editProfileUi?.let { edit ->
+            EditProfileDialog(
+                profile = edit.profile,
+                hardwareClusters = edit.hardwareClusters,
+                onDismiss = viewModel::dismissEdit,
+                onSave = viewModel::saveProfile,
+                onResetDefault = if (edit.profile.isDefault) viewModel::resetDefaultProfile else null,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RootCheckingScreen(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CircularProgressIndicator()
+            Text(
+                text = stringResource(R.string.checking_root_access),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RootRequiredScreen(
+    onRecheckRoot: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Lock,
+                contentDescription = null,
+                modifier = Modifier.size(48.dp),
+                tint = MaterialTheme.colorScheme.error,
+            )
+            Text(
+                text = stringResource(R.string.root_required_title),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = stringResource(R.string.root_required_message),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = onRecheckRoot) {
+                Text(stringResource(R.string.recheck_root_access))
+            }
+        }
     }
 }
 

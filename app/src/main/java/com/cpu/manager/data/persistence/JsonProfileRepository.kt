@@ -56,6 +56,18 @@ class JsonProfileRepository(
             }
         }
 
+    override suspend fun resetDefaultProfile(clusters: List<CpuCluster>): CpuProfile? =
+        withContext(Dispatchers.IO) {
+            if (clusters.isEmpty()) return@withContext null
+            mutex.withLock {
+                val loaded = readProfilesUnsafe()
+                val stock = createDefaultProfile(clusters)
+                val updated = loaded.filterNot { it.isDefault }.toMutableList()
+                updated.add(0, stock)
+                if (writeProfilesAtomicUnsafe(updated)) stock else null
+            }
+        }
+
     override suspend fun getProfiles(): List<CpuProfile> = withContext(Dispatchers.IO) {
         mutex.withLock { readProfilesUnsafe() }
     }
@@ -201,11 +213,7 @@ class JsonProfileRepository(
                     (c.hardwareMinFreqKHz + ((c.hardwareMaxFreqKHz - c.hardwareMinFreqKHz) * 65L) / 100L)
                 else -> c.hardwareMinFreqKHz
             }
-            val gov = when {
-                "powersave" in c.availableGovernors -> "powersave"
-                "conservative" in c.availableGovernors -> "conservative"
-                else -> c.currentGovernor
-            }
+            val gov = resolveStockGovernor(c)
             ClusterSetting(
                 policyId = c.policyId,
                 governor = gov,

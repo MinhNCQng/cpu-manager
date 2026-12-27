@@ -24,6 +24,7 @@ interface ChargingRepository {
 
 interface ProfileRepository {
     suspend fun ensureInitialized(clusters: List<CpuCluster>): List<CpuProfile>
+    suspend fun resetDefaultProfile(clusters: List<CpuCluster>): CpuProfile?
     suspend fun getProfiles(): List<CpuProfile>
     suspend fun getProfile(id: String): CpuProfile?
     suspend fun saveProfile(profile: CpuProfile): Boolean

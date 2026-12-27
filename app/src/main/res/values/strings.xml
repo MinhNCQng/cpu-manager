@@ -92,6 +92,9 @@
     <string name="root_status_not_granted">Not granted</string>
     <string name="version_format">Version: %1$s (%2$d)</string>
     <string name="recheck_root_access">Recheck Root Access</string>
+    <string name="checking_root_access">Checking root access…</string>
+    <string name="root_required_title">Root Access Required</string>
+    <string name="root_required_message">CPU Manager requires root access to read hardware defaults and manage CPU profiles safely. Grant root permission in Magisk, KernelSU, or APatch, then tap Recheck.</string>
 
     <string name="edit_default_profile">Edit Default Profile</string>
     <string name="configure_profile">Configure Profile</string>
@@ -102,5 +105,6 @@
     <string name="min_freq">Min Freq</string>
     <string name="max_freq">Max Freq</string>
     <string name="high_min_freq_warning">Warning: High min frequency prevents idle scaling and may cause rapid heat &amp; battery drain.</string>
+    <string name="reset_to_stock">Reset to Stock</string>
     <string name="save">Save</string>
 </resources>

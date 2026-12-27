@@ -83,4 +83,35 @@ class JsonProfileRepositoryTest {
         assertEquals(364_800L, stockDefault.clusters[0].minFreqKHz)
         assertEquals(2_265_600L, stockDefault.clusters[0].maxFreqKHz)
     }
+
+    @Test
+    fun `battery saver uses stock dynamic governor with capped max frequency`() = runTest {
+        val repo = JsonProfileRepository(tempFolder.root)
+        val profiles = repo.ensureInitialized(clusters)
+        val batterySaver = profiles.first { it.id == CpuProfile.BATTERY_SAVER_ID }
+
+        assertEquals("uag", batterySaver.clusters[0].governor)
+        assertEquals(364_800L, batterySaver.clusters[0].minFreqKHz)
+        assertEquals(1_248_000L, batterySaver.clusters[0].maxFreqKHz)
+    }
+
+    @Test
+    fun `resetDefaultProfile restores stock default after edits`() = runTest {
+        val repo = JsonProfileRepository(tempFolder.root)
+        val initial = repo.ensureInitialized(clusters)
+        val edited = initial.first { it.isDefault }.copy(
+            name = "Modified Default",
+            clusters = initial.first { it.isDefault }.clusters.map {
+                it.copy(governor = "powersave", maxFreqKHz = 1_248_000L)
+            },
+        )
+        assertTrue(repo.saveProfile(edited))
+        assertEquals("Modified Default", repo.getProfile(CpuProfile.DEFAULT_PROFILE_ID)?.name)
+
+        val restored = repo.resetDefaultProfile(clusters)
+        assertEquals("Stock Default", restored?.name)
+        assertEquals("uag", restored?.clusters?.first()?.governor)
+        assertEquals(2_265_600L, restored?.clusters?.first()?.maxFreqKHz)
+        assertEquals("Stock Default", repo.getProfile(CpuProfile.DEFAULT_PROFILE_ID)?.name)
+    }
 }

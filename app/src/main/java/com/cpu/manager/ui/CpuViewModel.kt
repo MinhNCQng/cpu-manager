@@ -94,6 +94,11 @@ data class SettingsUiState(
     val isRootGranted: Boolean = false,
 )
 
+data class RootGateUiState(
+    val isLoadingInitial: Boolean = true,
+    val isRootGranted: Boolean = false,
+)
+
 data class EditProfileUiState(
     val profile: CpuProfile,
     val hardwareClusters: List<CpuCluster>,
@@ -175,6 +180,16 @@ class CpuViewModel(
         .map { state -> SettingsUiState(state.profiles, state.systemState.isRootGranted) }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), SettingsUiState())
+
+    val rootGateState: StateFlow<RootGateUiState> = uiState
+        .map { state ->
+            RootGateUiState(
+                isLoadingInitial = state.isLoadingInitial,
+                isRootGranted = state.systemState.isRootGranted,
+            )
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), RootGateUiState())
 
     val editProfileUi: StateFlow<EditProfileUiState?> = uiState
         .map { state ->
@@ -263,7 +278,7 @@ class CpuViewModel(
         val activeId = profileRepository.getActiveProfileId()
         val initialState = hardwareRepository.readSystemState(activeId)
         val profiles = if (!profilesInitialized) {
-            if (initialState.clusters.isNotEmpty()) {
+            if (initialState.isRootGranted && initialState.clusters.isNotEmpty()) {
                 profileRepository.ensureInitialized(initialState.clusters).also {
                     profilesInitialized = true
                 }
@@ -471,6 +486,29 @@ class CpuViewModel(
                     profiles = updatedList,
                     editingProfile = null,
                     snackbarMessage = if (ok) "Saved '${sanitized.name}'" else "Failed to save profile",
+                )
+            }
+        }
+    }
+
+    fun resetDefaultProfile() {
+        val clusters = _uiState.value.systemState.clusters
+        if (clusters.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "CPU sysfs unavailable") }
+            return
+        }
+        viewModelScope.launch(ioDispatcher) {
+            val restored = profileRepository.resetDefaultProfile(clusters)
+            val updatedList = profileRepository.getProfiles()
+            _uiState.update {
+                it.copy(
+                    profiles = updatedList,
+                    editingProfile = null,
+                    snackbarMessage = if (restored != null) {
+                        "Reset '${restored.name}' to hardware defaults"
+                    } else {
+                        "Failed to reset default profile"
+                    },
                 )
             }
         }

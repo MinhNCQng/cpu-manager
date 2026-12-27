@@ -32,6 +32,7 @@ class ApplyProfileUseCaseTest {
     private class FakeProfiles : ProfileRepository {
         var activeId: String? = null
         override suspend fun ensureInitialized(clusters: List<CpuCluster>): List<CpuProfile> = emptyList()
+        override suspend fun resetDefaultProfile(clusters: List<CpuCluster>): CpuProfile? = null
         override suspend fun getProfiles(): List<CpuProfile> = emptyList()
         override suspend fun getProfile(id: String): CpuProfile? = null
         override suspend fun saveProfile(profile: CpuProfile): Boolean = true

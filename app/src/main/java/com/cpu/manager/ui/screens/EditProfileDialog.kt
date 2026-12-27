@@ -17,6 +17,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,6 +43,7 @@ fun EditProfileDialog(
     hardwareClusters: List<CpuCluster>,
     onDismiss: () -> Unit,
     onSave: (CpuProfile) -> Unit,
+    onResetDefault: (() -> Unit)? = null,
 ) {
     var name by remember(profile.id) { mutableStateOf(profile.name) }
     var description by remember(profile.id) { mutableStateOf(profile.description) }
@@ -160,6 +162,16 @@ fun EditProfileDialog(
                         )
                     }
                     Spacer(Modifier.height(4.dp))
+                }
+
+                if (profile.isDefault && onResetDefault != null) {
+                    HorizontalDivider()
+                    OutlinedButton(
+                        onClick = onResetDefault,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.reset_to_stock))
+                    }
                 }
             }
         },
